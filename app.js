@@ -1,3 +1,4 @@
+import { publicMove, botDelay, pollDelay } from './assets/turns.js'
 import { t, lang, resolveLanguage, setLanguage, count, tiles, message, playerName } from './assets/i18n.js'
 import { tile, meld, createGame, validate, advance } from './engine.js'
 import { chooseMove, nextHint } from './bot.js'
@@ -40,6 +41,8 @@ let sound=read('sound',true), music=read('music',false), config=read('config',{s
 let room=null, game=null, me=0, mode='', deadline=0, hidden=false, busy=false, warning=false
 let draft=[], hand=[], selected=[], history=[], dragging=null, sortMode='color'
 let toastTask,botTask,pollTask,serial=0,lastSuccess=0
+let recentMoves=[], turnSound, pollingKey, pointerBoard, arrivalsUntil=0
+const reduced=matchMedia('(prefers-reduced-motion: reduce)')
 let draftSeq=0, syncState='', preview=null, highlighted=[]
 const isMine=()=>!!game&&!hidden&&!game.over&&game.turn===me
 const changed=()=>JSON.stringify(draft)!==JSON.stringify(game.table)
@@ -64,6 +67,7 @@ function tools(){
   return `<div class="tools">${languageButton()}${tool('rules',t('游戏规则','How to play'),'book')}${tool('settings',t('声音设置','Sound settings'),'settings')}</div>`
 }
 function dialog(title,content,tag='',dismiss=true){
+  if(localBot())clearTimeout(botTask)
   modal.dataset.tag=tag
   modal.innerHTML=`<header><h2>${title}</h2>${languageButton()}${dismiss?tool('close',t('关闭','Close'),'close'):''}</header>${content}`
   if(!modal.open)modal.showModal()
@@ -78,6 +82,7 @@ function piece(id,hero){
 function home(){
   close()
   clearTimeout(botTask);clearTimeout(pollTask);serial++
+  stopFeedback();recentMoves=[]
   game=room=null;mode='';hidden=busy=false;dragging=null
   $('#toast').classList.remove('show')
   renderHome()
@@ -175,6 +180,7 @@ function standings(end=false){
   const names=winners.map(i=>escape(nameAt(i))).join(t('、',', '))
   const outcome=winners.length>1?'share the win!':mode==='bot'&&winners[0]===0?'win!':'wins!'
   dialog(title,`${end?`<div class="winner">${icon('trophy')}${names} ${t('获胜',outcome)}</div><p class="sub">${last.blocked?t('牌库已空，全员过牌','Pool empty. Everyone passed.'):t('本局由 '+escape(nameAt(last.winner))+' 出完手牌',escape(nameAt(last.winner))+' cleared the rack.')}</p>`:''}
+    ${end&&recentMoves.length?`<ol class="moveList finalMove">${moveItem(recentMoves[0])}</ol>`:''}
     <div class="score"><table><thead><tr><th>${t('玩家','Player')}</th>${game.players.map((p,i)=>`<th>${escape(nameAt(i))}</th>`).join('')}</tr></thead><tbody>
     ${game.history.map((g,i)=>`<tr><td>${t(`第 ${i+1} 局`,`Game ${i+1}`)}</td>${g.scores.map((n,j)=>`<td class="${j===g.winner?'best':''}">${n>0?'+':''}${n}</td>`).join('')}</tr>`).join('')}
     ${[t('积分','Points'),t('胜局','Wins')].map((word,i)=>`<tr><th>${word}</th>${game.players.map(p=>`<th>${i?p.wins:p.score}</th>`).join('')}</tr>`).join('')}
@@ -190,8 +196,16 @@ function startLocal(resume=false){
   save('config',config)
   startTurn(saved?.game??createGame(names,config.rounds))
 }
-function startTurn(next){
+function startTurn(next,consecutive=true){
   clearTimeout(botTask)
+  stopFeedback()
+  const move=publicMove(game,next,consecutive)
+  if(!game||next.gameNo!==game.gameNo||!move)recentMoves=[]
+  if(move)recentMoves=[move,...recentMoves.slice(0,23)]
+  clearTimeout(toastTask)
+  $('#toast').classList.remove('show')
+  const present=!!move?.exact&&!document.hidden&&mode!=='shared'&&!next.over&&!modal.open
+  if(dragging)suppress=performance.now()+160
   dragging=null;warning=false;preview=null;highlighted=[]
   draftSeq=room?.draftSeq??0;syncState=''
   game=next
@@ -201,13 +215,13 @@ function startTurn(next){
   deadline=hidden?0:room?Date.now()+room.deadline-room.now:Date.now()+60_000
   if(!game.last||game.over||mode==='shared'||['online','end'].includes(modal.dataset.tag))close()
   if(hidden)return passScreen()
-  prepare()
+  prepare(present)
 }
 function passScreen(){
   el.innerHTML=`<div class="home"><div class="tools">${languageButton()}</div><div class="pass"><div class="english">${t(`第 ${game.gameNo} 局`,`Game ${game.gameNo}`)}</div><h2>${t('请交给','Pass to ')}${escape(nameAt(me))}</h2>${button('ready',t('查看手牌','Show my rack'),'','primary wide')}${button('exit',t('保存并返回','Save and exit'),'','wide')}</div></div>`
   syncTiles('snap')
 }
-function prepare(){
+function prepare(present=false){
   hidden=false
   if(!room)deadline=Date.now()+60000
   selected=[];history=[];draft=game.table
@@ -218,60 +232,162 @@ function prepare(){
     const placed=new Set(draft.flat())
     hand=hand.filter(id=>!placed.has(id))
   }
-  board(game.last?'move':'deal')
+  const show=present&&!reduced.matches
+  board(!game.last?'deal':show?'turn':'snap')
+  if(modal.open&&modal.dataset.tag==='moves'){
+    if(isMine())close()
+    else {
+      const list=modal.querySelector('.moveList')
+      const bottom=list.scrollTop>0?list.scrollHeight-list.scrollTop:0
+      const scroll=modal.scrollTop
+      moveHistory()
+      if(bottom){
+        const next=modal.querySelector('.moveList')
+        next.scrollTop=next.scrollHeight-bottom
+      }
+      modal.scrollTop=scroll
+    }
+  }
   if(game.over){
-    play((game.finished?game.winners:[game.history.at(-1).winner]).includes(me)||mode==='shared'?'win':'lose')
+    if(!document.hidden)play((game.finished?game.winners:[game.history.at(-1).winner]).includes(me)||mode==='shared'?'win':'lose')
     standings(true)
     return
   }
-  if(!game.last){
-    play('deal')
-    notify(t(`${nameAt(game.starter)} 抽到${label(game.firstDraw[game.starter])}，先出牌`,`${nameAt(game.starter)} drew ${label(game.firstDraw[game.starter])} and will start.`))
-  }else{
-    const last=game.last
-    if(last.automatic)notify(t(nameAt(last.player)+' 已到时自动出牌，共 '+last.count+' 张',`${nameAt(last.player)} played ${tiles(last.count)} automatically.`))
-    if(last.type==='timeout')notify(t(nameAt(last.player)+' 超时，罚摸 '+last.count+' 张',`${nameAt(last.player)} ran out of time and drew ${tiles(last.count)}.`))
-    play(last.type==='play'?'meld':'draw')
-    if(isMine())setTimeout(()=>{if(isMine())play('turn')},390)
+  if(!document.hidden){
+    if(!game.last)play('deal')
+    else if(recentMoves[0]?.exact){
+      play(game.last.type==='play'?'meld':'draw')
+      if(isMine()){
+        const expected=game
+        turnSound=setTimeout(()=>{if(game===expected&&isMine()&&!document.hidden)play('turn')},show?750:280)
+      }
+    }
   }
-  if(mode==='bot'&&!isMine()){
-    botTask=setTimeout(()=>{if(mode==='bot'&&game&&!isMine()&&!game.over)act(chooseMove(game))},game.last?1300:1850)
-  }
+  scheduleBot()
 }
 function nameAt(i){return playerName(game.players[i].name,i,mode,room?.seats[i]?.bot)}
-function lastMove(last){
-  const who=escape(nameAt(last.player))
-  if(!last.count)return who+t(' 过牌',' passed')
-  const verb=last.automatic?t(' 自动打出 ',' auto-played '):
-    last.type==='timeout'?t(' 超时摸了 ',' timed out and drew '):
-    last.type==='draw'?t(' 摸了 ',' drew '):t(' 打出 ',' played ')
-  return who+verb+tiles(last.count)
+function moveText(move){
+  const n=move.count, many=tiles(n)
+  const verb={
+    pass:t('过牌','passed'),
+    draw:t('摸了 '+many,'drew '+many),
+    timeout:t('超时摸了 '+many,'timed out and drew '+many),
+    play:t('打出 '+many,'played '+many),
+    open:t('破冰 · '+many,'opened with '+many),
+    extend:t('加牌 · '+many,'added '+many),
+    rearrange:t('重组 · '+many,'regrouped · '+many)
+  }[move.kind]
+  return (move.automatic?t('自动','auto-play · '):'')+verb
+}
+function miniTiles(ids,added=[]){
+  return ids.map(id=>{
+    const {joker,value,color}=tile(id)
+    return `<i class="miniTile ${added.includes(id)?'added':''}" data-ink="${color}" aria-label="${label(id)}" title="${label(id)}">${joker?'✦':value}</i>`
+  }).join('')
+}
+function moveHeading(move){
+  return `<b>${escape(nameAt(move.player))}</b> <span>${moveText(move)}</span>`
+}
+function moveBar(){
+  const move=recentMoves[0]
+  const first=game.starter
+  const ids=move?move.played:[game.firstDraw[first]]
+  const heading=move?moveHeading(move):`<b>${escape(nameAt(first))}</b> ${t('抽到先手','drew highest')}`
+  const readout=move?`${nameAt(move.player)} ${moveText(move)}`:nameAt(first)+t(' 抽到先手',' drew highest')
+  const limit=innerWidth<440?3:innerWidth<710?5:8
+  const detail=ids.length?' · '+ids.map(label).join(t('、',', ')):''
+  return `<button class="moveBar" data-act="moves" aria-label="${escape(t('行动记录','Move history')+' · '+readout+detail)}">
+    <span class="moveWho">${heading}</span>
+    <span class="moveTiles">${miniTiles(ids.slice(0,limit))}${ids.length>limit?`<small>+${ids.length-limit}</small>`:''}</span>
+    <span class="moveMore">${t('记录','History')}${icon('time')}</span></button>`
+}
+function moveItem(move){
+  const rows=(caption,list,added)=>!list.length?'':`<div class="moveRows"><small>${caption}</small>
+    <div>${list.map(row=>`<span>${miniTiles(row,added)}</span>`).join('')}</div></div>`
+  return `<li><div class="moveTitle">${moveHeading(move)}</div>
+    ${move.exact?'':`<small>${t('同步时仅收到最近一步','Only the latest move was available on sync.')}</small>`}
+    ${rows(t('原牌组','Before'),move.from)}
+    ${rows(t('现牌组','After'),move.to,move.played)}</li>`
+}
+function moveHistory(){
+  if(!game||hidden)return
+  const opening=game.firstDraw[game.starter]
+  const note=localBot()?t('电脑已暂停，关闭后继续。','Bots pause while you read.'):
+    t('回合计时继续。','The turn timer keeps running.')
+  dialog(t('行动记录','Move history'),`<p class="sub">${note} ${t('金边标出新打出的牌。','Gold outlines mark newly played tiles.')}</p>
+    <ol class="moveList">${recentMoves.map(moveItem).join('')}
+      <li><b>${escape(nameAt(game.starter))}</b> ${t('抽到先手','drew highest')} ${miniTiles([opening])}</li>
+    </ol>`,'moves')
+}
+function localBot(){
+  return mode==='bot'&&game&&!game.over&&game.turn!==0
+}
+function scheduleBot(){
+  clearTimeout(botTask)
+  if(!localBot()||document.hidden||modal.open)return
+  const expected=game
+  botTask=setTimeout(()=>{
+    if(expected!==game||!localBot()||document.hidden||modal.open)return
+    act(chooseMove(expected))
+  },botDelay(recentMoves[0]))
+}
+function stopFeedback(){
+  clearTimeout(turnSound)
+  arrivalsUntil=0
+  document.querySelectorAll('.drawBack').forEach(node=>node.remove())
+}
+function animateDraw(move){
+  if(move.player===me||move.played.length||!move.count||!Element.prototype.animate)return
+  const origin=$('.pool').getBoundingClientRect()
+  const dest=$(`.player[data-seat="${move.player}"]`).getBoundingClientRect()
+  const x=origin.left+origin.width/2,y=origin.top+origin.height/2
+  if(!origin.width||!dest.width)return
+  const dx=dest.left+dest.width/2-x,dy=dest.top+dest.height/2-y
+  for(let i=0;i<Math.min(3,move.count);i++){
+    const node=document.createElement('i')
+    node.className='drawBack'
+    node.setAttribute('aria-hidden','true')
+    node.style.left=x+'px'
+    node.style.top=y+'px'
+    el.append(node)
+    const motion=node.animate([
+      {transform:'scale(.45) rotate(-15deg)',opacity:0},
+      {transform:`translate(${dx*.46}px,${dy*.45+23}px) scale(1.1) rotate(9deg)`,opacity:1,offset:.44},
+      {transform:`translate(${dx}px,${dy}px) scale(.55)`,opacity:0}
+    ],{duration:720,delay:i*90,easing:'ease-in-out',fill:'both'})
+    motion.finished.then(()=>node.remove(),()=>node.remove())
+  }
 }
 function board(style='move'){
   const mine=isMine()
-  const last=game.last
-  const log=last?lastMove(last):''
+  const move=recentMoves[0]
+  const animate=style==='turn'
   const totalGames=game.rounds*game.players.length
   const progress=t(`第 ${game.gameNo} / ${totalGames} 局`,`<span class="gameWord">Game</span> ${game.gameNo}/${totalGames}`)
   const scoreLabel=t('计分表 · '+progress,`Scoreboard · Game ${game.gameNo} of ${totalGames}`)
-  el.innerHTML=`<section class="game">
+  el.innerHTML=`<section class="game ${animate?'playingMove':''}">
     <div class="top">
       <div class="left">${tool('exit',t('返回首页','Home'),'back')}${button('score',progress,'trophy','plain',false,scoreLabel)}${room?'<span class="roomno">'+room.code+'</span>':''}</div>
       <div class="pool">${icon('tiles')} ${t('牌库','Pool')} <b>${countPool()}</b></div>${tools()}
     </div>
     <div class="players">${game.players.map((p,i)=>{
       const total=p.rackCount??p.rack.length
-      return `<div class="player ${game.turn===i?'active':''}" title="${escape(nameAt(i))}　${p.opened?t('已破冰','Opened'):t('未破冰','Not open')} · ${t('积分 ','Score ')}${p.score}">
+      return `<div data-seat="${i}" class="player ${game.turn===i?'active':''} ${move?.player===i?'acted':''}" title="${escape(nameAt(i))}　${p.opened?t('已破冰','Opened'):t('未破冰','Not open')} · ${t('积分 ','Score ')}${p.score}">
       <span>${escape(nameAt(i))}${room&&me===i?t(' (你)',' (you)'):''}</span>
       <small aria-label="${tiles(total)}">${total}<span class="unit">${t('张',total===1?'tile':'tiles')}</span>${p.opened?icon('check'):''}</small></div>`
     }).join('')}</div>
+    <div class="announcement" role="status" aria-live="polite" aria-atomic="true">${moveBar()}</div>
     <div class="table" id="table"></div>
     <div class="status"><div class="ticker ${mine?'mine':''}">${icon('time')}<b id="clock"></b> <span>${mine?t('你的回合','Your turn'):escape(nameAt(game.turn))+t(' 的回合','’s turn')}</span></div>
-      <div id="message"></div><div class="log">${log}</div></div>
+      <div id="message"></div></div>
     <div id="rack"></div>
     <div class="bar"></div>
   </section>`
   redraw(style)
+  if(animate){
+    arrivalsUntil=performance.now()+1010
+    animateDraw(move)
+  }
   tick()
 }
 function sizeTable(){
@@ -306,7 +422,9 @@ function redraw(style){
   const moves=changed(),checked=validate(game,draft)
   const canReturn=selected.length&&selected.every(id=>own().rack.includes(id)&&!hand.includes(id))
   const prior=table.scrollTop
-  table.innerHTML=draft.length?`<div class="spread">${draft.map((g,i)=>`<div data-group="${i}" class="group ${meld(g)?'':'invalid'} ${g.some(id=>own().rack.includes(id))?'changed':''}">${g.map(id=>piece(id)).join('')}</div>`).join('')}</div>`:
+  const move=recentMoves[0]
+  const affected=!moves&&move?new Set(move.to):null
+  table.innerHTML=draft.length?`<div class="spread">${draft.map((g,i)=>`<div data-group="${i}" class="group ${affected?.has(g)?'affected':''} ${style==='turn'?'landingSet':''} ${meld(g)?'':'invalid'} ${g.some(id=>own().rack.includes(id))?'changed':''}">${g.map(id=>piece(id)).join('')}</div>`).join('')}</div>`:
     `<div class="empty">${icon('tiles')}<b>${mine?t('首次出牌至少 30 点','Open with 30 points'):t('等待出牌','Waiting for a play')}</b><span>${mine?t('点选手牌后轻点此处，或直接拖到桌面','Select tiles and tap here, or drag them onto the table.'):t('每人 14 张牌，先出完手牌获胜','14 tiles each. Empty your rack first to win.')}</span></div>`
   rack.innerHTML=hand.map(id=>piece(id)).join('')
   const msg=!mine?game.over?t('本局结束','Game over'):opened?t('已破冰','Opened'):t('尚未破冰','Not open'):selected.length?t('已选 '+selected.length+' 张，点桌面新建组',`${selected.length} selected · Tap to make a set`):moves?
@@ -326,11 +444,25 @@ function redraw(style){
     ${button('submit',t('出牌','Play'),'','primary',!mine||!checked.ok)}</div>`
   sizeTable()
   table.scrollTop=prior
-  syncTiles(style)
+  if(style==='turn'&&table.scrollHeight>table.clientHeight){
+    const target=table.querySelector('.piece.recent')||table.querySelector('.affected')
+    if(target){
+      const rect=target.getBoundingClientRect(),bounds=table.getBoundingClientRect()
+      if(rect.bottom>bounds.bottom||rect.top<bounds.top)
+        table.scrollTop+=rect.top-bounds.top-(bounds.height-rect.height)/2
+    }
+  }
+  const source=style==='turn'&&move?.count &&
+    (move.played.length?$(`.player[data-seat="${move.player}"]`):move.player===me?$('.pool'):null)
+  syncTiles(style,source?source.getBoundingClientRect():null)
 }
 function tick(){
   const clock=$('#clock')
   if(!clock||!game||game.over||hidden)return
+  if(localBot()){
+    clock.textContent='···'
+    return
+  }
   const left=Math.max(0,Math.ceil((deadline-Date.now())/1000))
   clock.textContent=left+'s'
   clock.parentElement.classList.toggle('urgent',left<=10)
@@ -458,6 +590,17 @@ function destination(node,x,y,ids){
 }
 document.addEventListener('pointerdown',e=>{
   unlock()
+  pointerBoard=e.target.closest('.game')
+  // The DOM hit boxes already represent the final layout during a flight.
+  // Settle the animation before a drag, without delaying the player's turn.
+  if(performance.now()<arrivalsUntil&&e.target.closest('#rack,#table')){
+    cancelMovement()
+    if(e.target.closest('#table .piece')){
+      pointerBoard=null
+      suppress=performance.now()+180
+      return
+    }
+  }
   const p=e.target.closest('button[data-piece]')
   if(!p||!active()||!e.isPrimary||e.button!==0)return
   const id=+p.dataset.piece
@@ -492,7 +635,27 @@ document.addEventListener('pointerup',e=>{
   }
 })
 document.addEventListener('pointercancel',()=>{if(dragging){dragging=null;redraw()}})
-window.addEventListener('resize',()=>{if($('#table')){sizeTable();syncTiles('snap')}})
+function cancelMovement(){
+  stopFeedback()
+  $('.game')?.classList.remove('playingMove')
+  if($('#table'))syncTiles('snap')
+}
+window.addEventListener('resize',()=>{
+  if(!$('#table'))return
+  $('.announcement').innerHTML=moveBar()
+  sizeTable()
+  cancelMovement()
+})
+reduced.addEventListener?.('change',cancelMovement)
+modal.addEventListener('close',scheduleBot)
+document.addEventListener('visibilitychange',()=>{
+  cancelMovement()
+  scheduleBot()
+  if(!document.hidden&&room){
+    clearTimeout(pollTask)
+    poll(serial)
+  }
+})
 document.addEventListener('scroll',e=>{if(['rack','table'].includes(e.target.id))syncTiles('snap')},true)
 
 function auth(){return {code:room.code,token:room.token,version:room.version}}
@@ -515,10 +678,11 @@ function receive(state){
     if(exiting)exitPanel()
   }else if(game&&!game.over&&state.game.gameNo===game.gameNo&&state.game.turn===game.turn&&state.deadline===previous.deadline){
     game=state.game;me=state.me;report()
-  }else startTurn(room.game)
+  }else startTurn(room.game,!!previous&&state.version===previous.version+1)
 }
 async function poll(key){
-  if(key!==serial||!room)return
+  if(key!==serial||!room||pollingKey===key)return
+  pollingKey=key
   try{
     const state=await api('state',auth())
     if(key===serial&&room)receive(state)
@@ -526,8 +690,8 @@ async function poll(key){
     if(key!==serial)return
     if(err.status===404||err.status===403){save('session',null);home();notify(err.message);return}
     if(Date.now()-lastSuccess>4000)notify(t('正在重新连接房间…','Reconnecting to the room…'))
-  }
-  if(key===serial&&room)pollTask=setTimeout(()=>poll(key),document.hidden?3500:850)
+  }finally{if(pollingKey===key)pollingKey=undefined}
+  if(key===serial&&room)pollTask=setTimeout(()=>poll(key),pollDelay(room,document.hidden))
 }
 async function send(op,params){
   if(busy)return
@@ -617,28 +781,30 @@ function switchLanguage(){
   if(!modal.open)return
   const panels={
     local:setup,online:()=>online(!!joining,code),session:()=>online(),
-    rules,settings:audioPanel,score:()=>standings(),exit:exitPanel,
+    moves:moveHistory,rules,settings:audioPanel,score:()=>standings(),exit:exitPanel,
     end:()=>modal.querySelector('[data-act="backscore"]')?exitPanel():standings(true),
     invite:()=>{const url=new URL(link);url.searchParams.set('lang',lang);invitePanel(url.href)}
   }
   panels[tag]?.()
 }
 const actions={
-  language:switchLanguage,close,home,settings:audioPanel,rules,local:setup,online:()=>online(),start:()=>startLocal(),resume:()=>startLocal(true),
+  moves:moveHistory,language:switchLanguage,close,home,settings:audioPanel,rules,local:setup,online:()=>online(),start:()=>startLocal(),resume:()=>startLocal(true),
   solo:()=>{config.shared=false;setup()},shared:()=>{config.shared=true;setup()},
   'create-tab':()=>online(),'join-tab':()=>online(true),create:()=>joinRoom('create'),join:()=>joinRoom('join'),
   begin:()=>send('start',{fill:true}),nofill:()=>send('start',{fill:false}),
   reconnect:()=>send('state',read('session')),invite,exit:exitPanel,leave,forget:leave,
   sound:()=>{sound=!sound;save('sound',sound);settings(sound,music);audioPanel();play('click')},
   music:()=>{music=!music;save('music',music);settings(sound,music);audioPanel()},
-  ready:prepare,backscore:()=>standings(true),score:()=>standings(),next:()=>act({type:'next'}),new:()=>move(selected),return:()=>move(selected,-2),
+  ready:()=>prepare(),backscore:()=>standings(true),score:()=>standings(),next:()=>act({type:'next'}),new:()=>move(selected),return:()=>move(selected,-2),
   sort:()=>{sortMode=sortMode==='color'?'value':'color';hand=hand.slice().sort(compare);redraw();play('place')},
   reset:()=>reset(),undo:()=>reset(true),hint,
   draw:()=>{if(active())act({type:'draw'})},
   submit:()=>{if(active())act({type:'play',table:draft})}
 }
 document.addEventListener('click',e=>{
-  if(performance.now()<suppress)return
+  if(performance.now()<suppress||!document.contains(e.target))return
+  // Ignore a pointer press begun on the previous board. Keyboard clicks have detail 0.
+  if(e.detail&&pointerBoard&&!pointerBoard.isConnected)return
   const node=e.target
   const p=node.closest('button[data-piece]')
   if(p)return select(+p.dataset.piece)

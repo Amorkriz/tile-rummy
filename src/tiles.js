@@ -149,7 +149,9 @@ function target(el) {
     rx:hero?-.295:(el.closest('#rack')?-.26:-.18),ry:hero?-.13:-.045,
     rz:0,lift,hero}
 }
-export function syncTiles(style='move'){
+// Newly public tiles travel from the acting seat. The caller supplies the pool
+// for a draw into our own rack. Opponents' private draws never enter this map.
+export function syncTiles(style='move',origin=null){
   resize()
   const active=new Set()
   let index=0
@@ -165,18 +167,34 @@ export function syncTiles(style='move'){
     const viewport=el.closest('#rack,#table')
     obj.clip=viewport && (viewport.scrollHeight>viewport.clientHeight+1 || viewport.scrollWidth>viewport.clientWidth+1)
       ?viewport.getBoundingClientRect():null
+    const incoming=fresh&&style==='turn'&&!reduced.matches&&origin?.width &&
+      (el.classList.contains('recent')||el.closest('#rack'))
+    const delay=incoming?Math.min(index++*76,355):0
+    const source=incoming?{...to,x:origin.left+origin.width/2,y:origin.top+origin.height/2,
+      w:to.w*.56,z:160,ry:Math.PI,rz:-.24,lift:0}:null
     if(!ctx){
+      if(style==='snap')obj.flight?.cancel()
       el.style.backgroundImage='url('+obj.image+')'
       el.classList.add('flat')
       el.style.setProperty('--turn',-to.rz+'rad')
+      if(source&&el.animate){
+        const dx=source.x-to.x,dy=source.y-to.y
+        obj.flight=el.animate([
+          {transform:`translate(${dx}px,${dy}px) rotate(-10deg) scale(.55)`,opacity:0,pointerEvents:'none'},
+          {transform:`translate(${.42*dx}px,${.42*dy-24}px) rotate(4deg) scale(1.05)`,opacity:1,pointerEvents:'none'},
+          {transform:'none',opacity:1,pointerEvents:'none'}
+        ],{duration:650,delay,easing:'ease-out',fill:'backwards'})
+      }
       continue
     }
-    if(!fresh && Object.keys(to).every(k=>obj.to[k]===to[k]) && !drags.size)continue
-    obj.from=obj.current||{...to,x:to.hero?to.x:innerWidth*.52,y:to.hero?to.y+to.w*.25:innerHeight*.18,
+    if(!fresh && style!=='snap' && Object.keys(to).every(k=>obj.to[k]===to[k]) && !drags.size)continue
+    obj.from=source||obj.current||{...to,x:to.hero?to.x:innerWidth*.52,y:to.hero?to.y+to.w*.25:innerHeight*.18,
       ry:to.hero?-1.25:Math.PI,rz:to.rz-.19,w:to.w*.89}
     obj.to=to
-    obj.start=performance.now()+(fresh && style==='deal'?Math.min(16,index++)*36:0)
-    obj.ms=reduced.matches || style==='snap'?0:to.hero?740:fresh?410:to.lift!==obj.from.lift?170:300
+    obj.start=performance.now()+delay+(fresh && style==='deal'?Math.min(16,index++)*36:0)
+    obj.ms=reduced.matches || style==='snap'?0:to.hero?740:source?650:style==='turn'?520:
+      fresh?410:to.lift!==obj.from.lift?170:300
+    obj.entering=!!source
   }
   for(const [id,o] of items){
     if(!active.has(id)){
@@ -228,8 +246,9 @@ function frame(now){
     shade.position.set(x+d*w*.81,y-d*w*1.48,-100)
     shade.rotation.z=cur.rz
     const clip=obj.clip
+    const check=obj.entering?to:cur
     mesh.visible=shade.visible=t>0 && (held || !clip || (
-      cur.y>clip.top && cur.y<clip.bottom && cur.x>clip.left && cur.x<clip.right
+      check.y>clip.top && check.y<clip.bottom && check.x>clip.left && check.x<clip.right
     ))
   }
   renderer.render(scene,camera)

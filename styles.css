@@ -283,3 +283,70 @@ header .tool{flex-shrink:0}
  .pass{padding:16px 20px;width:min(440px,calc(100vw - 80px))}
  .pass h2{margin:4px auto}
 }
+
+/* Persistent last action and a compact, public move history. */
+.announcement{display:flex;justify-content:center}
+.moveBar{display:flex;align-items:center;gap:12px;width:min(100%,750px);min-height:44px;padding:5px 14px;border-radius:11px;background:#092f2985;border:1px solid #e2c18046;font-size:15px;letter-spacing:.01em}
+.moveWho,.moveTitle{min-width:0;display:flex;align-items:baseline;gap:7px}
+.moveWho b,.moveTitle b{color:var(--gold);overflow:hidden;text-overflow:ellipsis;white-space:nowrap;font-weight:600}
+.moveWho span{flex-shrink:0}
+.moveTiles,.moveRows div,.moveRows div>span,.moveMore{display:flex;align-items:center;gap:3px}
+.moveTiles,.moveMore{flex-shrink:0}
+.moveTiles small{padding-left:2px}
+.moveMore{margin-left:auto;color:var(--pale);font-size:13px;gap:6px}
+.moveMore .icon{width:16px;height:16px}
+.miniTile{display:inline-grid;place-items:center;font:bold 16px/1 Georgia,"Times New Roman",serif;width:22px;height:27px;vertical-align:middle;border-radius:4px;border:1px solid #fbf4e6;background:linear-gradient(#fffef5,#eee6d3);box-shadow:0 2px 0 #b7a779;color:#1a2527}
+.miniTile[data-ink="0"],.miniTile[data-ink="-1"]{color:#ba3327}
+.miniTile[data-ink="1"]{color:#155598}
+.miniTile[data-ink="2"]{color:#b45d06}
+.miniTile.added{background:#fff5ce;border-color:#fff4bd;box-shadow:0 0 0 2px #e8af42,0 2px 0 2px #99631a}
+dialog[data-tag=moves]{width:min(550px,94vw)}
+.moveList{list-style:none;padding:0;margin:14px 0 0;max-height:58dvh;overflow:auto;overscroll-behavior:contain}
+.moveList li{padding:12px 4px;border-top:1px solid var(--line)}
+.moveList li:first-child{background:#eace8420;border:0;border-radius:10px;padding-inline:12px}
+.moveTitle{flex-wrap:wrap;font-size:15px;gap:3px 8px;margin-bottom:3px}
+.moveTitle b{overflow-wrap:anywhere;white-space:normal}
+.moveRows{display:grid;grid-template-columns:50px 1fr;align-items:start;margin-top:11px;gap:6px}
+.moveRows small{line-height:27px;font-size:13px}
+.moveRows div{flex-wrap:wrap;gap:11px 15px}
+.moveRows div>span{flex-wrap:wrap;gap:7px 5px}
+.finalMove{max-height:23dvh}
+.group.affected{background:#edcb7521;box-shadow:inset 0 0 0 1px #e1bc6270}
+.group.affected .piece.recent{outline:2px solid #f3c565;outline-offset:1px;box-shadow:0 0 11px #ffc35188}
+.group.affected .piece.recent.selected{outline-color:#fff}
+.drawBack{position:fixed;pointer-events:none;width:23px;height:31px;margin:-15px 0 0 -11px;z-index:4;box-shadow:0 3px 0 #d5c29c,1px 5px 9px #01251fa0;border-radius:4px;border:2px solid #fff7df;background:linear-gradient(150deg,#347667,#144a40)}
+.drawBack:before{content:"";inset:4px;position:absolute;box-shadow:inset 0 0 0 1px #dbbb7e;border-radius:2px}
+@media(prefers-reduced-motion:no-preference){
+ .playingMove .player.acted{animation:sourcePulse 1.45s ease-out}
+ .playingMove .moveBar{animation:moveCue 1.2s ease-out}
+ .playingMove .group.affected.landingSet{animation:setCue 1.8s ease-out}
+ @keyframes sourcePulse{0%,42%{background:#ffe0a334;color:#fff4d8;border-radius:10px}100%{background:transparent}}
+ @keyframes moveCue{0%{border-color:#fff3c4;box-shadow:0 0 14px #ffcb5c3d}100%{box-shadow:none}}
+ @keyframes setCue{0%,35%{background:#e2bd6536;box-shadow:0 0 0 2px #f6c450,0 0 16px #e1bd6645}}
+}
+@media(max-width:650px){
+ .moveBar{min-height:39px;padding:5px 9px;gap:7px;font-size:13px}
+ .moveWho{gap:5px}
+ .moveMore{font-size:12px;gap:4px}
+ .miniTile{width:19px;height:24px;font-size:14px}
+ .moveRows{grid-template-columns:44px 1fr}
+ .moveRows small{line-height:24px}
+ .moveTiles small{font-size:11px}
+ .moveBar .moveMore .icon{display:none}
+}
+@media(max-width:710px){
+ .moveWho{flex-wrap:wrap;gap:0 4px;text-align:left}
+ .moveWho span{white-space:normal;flex-shrink:1}
+}
+@media(max-width:410px){
+ .moveBar{padding-inline:7px;gap:5px}
+ .moveBar .moveTiles .miniTile{width:17px;height:22px;font-size:13px}
+ .moveWho{font-size:12px}
+ .moveBar .moveMore{font-size:11px}
+}
+@media(max-height:560px){
+ .moveBar{min-height:28px;font-size:12px;padding-block:3px}
+ .moveBar .miniTile{width:16px;height:19px;font-size:12px}
+ .moveMore{font-size:12px}
+ .moveList{max-height:49dvh}
+}
