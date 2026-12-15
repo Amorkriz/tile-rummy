@@ -40,6 +40,8 @@ function view(room, me, now) {
   const { code, seats, host, version, capacity, rounds, game, deadline } = room
   return {
     code, token: seats[me].token, me, host, version, capacity, rounds, deadline, now,
+    autoPlay: true,
+    ...(deadline && game.turn === me ? { draft: room.draft, draftSeq: room.draftSeq } : {}),
     seats: seats.map(({ name, bot }) => ({ name, bot })),
     game: game && {
       players: game.players.map(({ name, rack, opened, score, wins }, i) => ({
@@ -53,9 +55,28 @@ function view(room, me, now) {
   }
 }
 
+function clearDraft(room) {
+  room.dirty = false
+  room.draft = null
+  room.draftSeq = 0
+}
+
+// A draft can contain incomplete groups. Keep only the acting player's
+// own tiles and the full public table, without revealing work to others.
+function captureDraft(game, table) {
+  if (!Array.isArray(table) || table.length > 160) return null
+  const remaining = new Set(game.table.flat())
+  const rack = new Set(game.players[game.turn].rack)
+  for (const row of table) {
+    if (!Array.isArray(row) || !row.length || row.length > 160) return null
+    for (const id of row) if (!remaining.delete(id) && !rack.delete(id)) return null
+  }
+  return remaining.size ? null : table.map(row => row.slice())
+}
+
 function startTurn(room, now) {
   room.version++
-  room.dirty = false
+  clearDraft(room)
   room.deadline = room.game.over ? 0 : now + TURN_MS
   room.botAt = room.deadline && room.seats[room.game.turn].bot ? now + 1300 : 0
 }
@@ -101,7 +122,7 @@ export function createRooms({ clock = Date.now, rng = random, maxRooms = 300 } =
       return
     }
     if (now >= room.deadline) {
-      room.game = advance(room.game, { type: 'timeout', dirty: room.dirty }, rng)
+      room.game = advance(room.game, { type: 'timeout', dirty: room.dirty, table: room.draft }, rng)
     } else if (room.botAt && now >= room.botAt) {
       try {
         room.game = advance(room.game, chooseMove(room.game), rng)
@@ -158,7 +179,7 @@ export function createRooms({ clock = Date.now, rng = random, maxRooms = 300 } =
         seats[me].token = null
         seats[me].bot = true
         if (room.deadline && room.game.turn === me) {
-          room.dirty = false
+          clearDraft(room)
           room.botAt = Math.min(now + 1300, room.deadline)
         }
       }
@@ -168,7 +189,7 @@ export function createRooms({ clock = Date.now, rng = random, maxRooms = 300 } =
       room.version++
       return { ok: true }
     }
-    check(data.version === room.version || (op === 'dirty' && data.version === undefined),
+    check(data.version === room.version,
       '牌桌已更新，请同步后重试', 409)
     if (op === 'start') {
       check(me === room.host, '只有房主可以开局', 403)
@@ -184,7 +205,14 @@ export function createRooms({ clock = Date.now, rng = random, maxRooms = 300 } =
     } else if (op === 'dirty') {
       check(room.deadline && room.game.turn === me, '当前无法调整牌组', 409)
       check(typeof data.dirty === 'boolean', '无效的操作状态')
-      room.dirty = data.dirty
+      // A slower request must never overwrite a newer edit or undo.
+      const seq = data.seq ?? room.draftSeq + 1
+      check(Number.isSafeInteger(seq) && seq > 0, '无效的摆牌序号')
+      if (seq > room.draftSeq) {
+        room.draftSeq = seq
+        room.dirty = data.dirty
+        room.draft = data.dirty ? captureDraft(room.game, data.table) : null
+      }
     } else if (op === 'action') {
       const action = clientAction(data.action, room, me)
       try {

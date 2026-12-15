@@ -323,3 +323,15 @@ test('先比胜局再比积分，两者相同并列；轮数乘人数决定总�
     assert.deepEqual(state.winners, winners)
   }
 })
+
+test('到点提交合法桌面，最后一张自动出完，得分与手动出牌完全一致', () => {
+  const state = scenario([[R(4), R(5), R(6)]], [R(7)])
+  const table = [[R(4), R(5), R(6), R(7)]]
+  const actual = advance(state, { type: 'timeout', dirty: true, table })
+  const expected = advance(state, play(table))
+  assert.equal(actual.last.automatic, true)
+  delete actual.last.automatic
+  assert.deepEqual(actual, expected)
+  assert.equal(actual.over, true)
+  checkInventory(actual)
+})

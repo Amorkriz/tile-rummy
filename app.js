@@ -1,5 +1,5 @@
 import { tile, meld, createGame, validate, advance } from './engine.js'
-import { chooseMove } from './bot.js'
+import { chooseMove, nextHint } from './bot.js'
 import { syncTiles, dragTile } from './tiles.js'
 import { icon } from './icons.js'
 import { unlock, settings, play } from './audio.js'
@@ -15,7 +15,8 @@ const tool=(act,label,ico)=>`<button class="tool" data-act="${act}" title="${lab
 let sound=read('sound',true), music=read('music',false), config=read('config',{size:3,rounds:1,shared:false})
 let room=null, game=null, me=0, mode='', deadline=0, hidden=false, busy=false, warning=false
 let draft=[], hand=[], selected=[], history=[], dragging=null, sortMode='color'
-let toastTask,botTask,pollTask,serial=0,dirtySent=false,dirtyTask=Promise.resolve(),lastSuccess=0
+let toastTask,botTask,pollTask,serial=0,lastSuccess=0
+let draftSeq=0, syncState='', preview=null, highlighted=[]
 const isMine=()=>!!game&&!hidden&&!game.over&&game.turn===me
 const changed=()=>JSON.stringify(draft)!==JSON.stringify(game.table)
 const active=()=>isMine()&&!busy&&Date.now()<deadline
@@ -48,7 +49,7 @@ function close(){modal.close();modal.dataset.tag=''}
 function piece(id,hero){
   const t=tile(id)
   if(hero!==undefined)return `<span data-piece="h${id}" data-value="${t.value}" data-color="${t.color}" data-hero="${hero}"></span>`
-  return `<button aria-label="${label(id)}" aria-pressed="${selected.includes(id)}" class="piece ${selected.includes(id)?'selected':''} ${game.last?.played.includes(id)?'recent':''}" data-piece="${id}" data-value="${t.value}" data-color="${t.color}"></button>`
+  return `<button aria-label="${label(id)}" aria-pressed="${selected.includes(id)}" class="piece ${selected.includes(id)?'selected':''} ${game.last?.played.includes(id)?'recent':''} ${highlighted.includes(id)?'suggested':''}" data-piece="${id}" data-value="${t.value}" data-color="${t.color}"></button>`
 }
 function home(){
   close()
@@ -118,7 +119,8 @@ function rules(){
     <p>百搭可代替任意一张牌，破冰按所代表的数字计。破冰后可用手牌或桌牌换出百搭，也可通过拆组取出，须当回合重新组牌。</p>
     <h3>如何操作</h3>
     <p>依次点选多张牌，再点桌面空白处新建一组。也可拖动一张或多张牌到目标牌组，松手的位置决定插入顺序。选中桌牌后点「新建组」可以拆组。摆好的手牌可拖回牌架。</p>
-    <p>「提示」会尝试摆出一套方案，按「出牌」才会提交。不出牌时摸一张，回合立即结束。每回合 60 秒，超时摸一张，未完成摆牌则还原桌面并罚摸三张。</p>
+    <p>每点一次「提示」只摆一组或加一张。涉及多组的拆换会逐组高亮预览，点到最后一步才一起摆好。提示后仍可手动调整或撤销。</p>
+    <p>每回合 60 秒。牌组合法时可点「出牌」，倒计时结束也会自动出牌。好友房以服务器最后收到的桌面为准。没摆牌摸一张，未完成的桌面还原并罚摸三张。主动点「摸牌」会放弃摆牌并结束回合。</p>
     <h3>计分与胜负</h3>
     <p>剩牌按数字扣分，百搭扣 30 分，赢家获得其他人扣分之和。牌库空后继续出牌，所有人连续过牌则剩牌点数最低者获胜，按差额算分。点数并列时按本局先手起的顺序决定。</p>
     <p>每轮局数等于人数。先比胜局，再比累计积分，均相同则并列。抽先手时同点或百搭重抽。</p>
@@ -149,7 +151,8 @@ function startLocal(resume=false){
 }
 function startTurn(next){
   clearTimeout(botTask)
-  dragging=null;dirtySent=warning=false
+  dragging=null;warning=false;preview=null;highlighted=[]
+  draftSeq=room?.draftSeq??0;syncState=''
   game=next
   if(!room)save('local',game.finished?null:{game,mode})
   me=room?room.me:mode==='shared'?game.turn:0
@@ -168,6 +171,12 @@ function prepare(){
   if(!room)deadline=Date.now()+60000
   selected=[];history=[];draft=game.table
   hand=own().rack.slice().sort(compare)
+  if(isMine()&&room?.draft){
+    history.push([draft,hand])
+    draft=room.draft
+    const placed=new Set(draft.flat())
+    hand=hand.filter(id=>!placed.has(id))
+  }
   board(game.last?'move':'deal')
   if(game.over){
     play((game.finished?game.winners:[game.history.at(-1).winner]).includes(me)||mode==='shared'?'win':'lose')
@@ -179,6 +188,7 @@ function prepare(){
     notify(`${escapeText(game.starter)} 抽到${label(game.firstDraw[game.starter])}，先出牌`)
   }else{
     const last=game.last
+    if(last.automatic)notify(escapeText(last.player)+' 已到时自动出牌，共 '+last.count+' 张')
     if(last.type==='timeout')notify(escapeText(last.player)+' 超时，罚摸 '+last.count+' 张')
     play(last.type==='play'?'meld':'draw')
     if(isMine())setTimeout(()=>{if(isMine())play('turn')},390)
@@ -191,7 +201,7 @@ function escapeText(i){return game.players[i].name}
 function board(style='move'){
   const mine=isMine()
   const last=game.last
-  const log=last?escape(escapeText(last.player))+(last.type==='timeout'?' 超时摸了 ':last.type==='draw'?last.count?' 摸了 ':' 过牌':' 打出 ')+(last.count?last.count+' 张':''):''
+  const log=last?escape(escapeText(last.player))+(last.automatic?' 自动打出 ':last.type==='timeout'?' 超时摸了 ':last.type==='draw'?last.count?' 摸了 ':' 过牌':' 打出 ')+(last.count?last.count+' 张':''):''
   el.innerHTML=`<section class="game">
     <div class="top">
       <div class="left">${tool('exit','返回首页','back')}${button('score',`第 ${game.gameNo} / ${game.rounds*game.players.length} 局`,'trophy','plain')}${room?'<span class="roomno">'+room.code+'</span>':''}</div>
@@ -247,10 +257,12 @@ function redraw(style){
   const msg=!mine?game.over?'本局结束':opened?'已破冰':'尚未破冰':selected.length?'已选 '+selected.length+' 张，点桌面新建组':moves?
     checked.ok?`${opened?'可出牌':'破冰成功'} · ${checked.played.length} 张，${checked.points} 点`:checked.error:
     opened?'可加牌或重组桌牌':'破冰需要 30 点'
-  $('#message').textContent=msg
-  $('#message').className=mine&&moves&&!checked.ok?'warn':''
+  const status=$('#message')
+  status.textContent=msg
+  status.className=mine&&moves&&!checked.ok?'warn':''
+  if(mine)showSync(checked)
   $('.bar').innerHTML=`<div class="assist">${button('sort',sortMode==='color'?'按数字':'按颜色','sort','textbtn')}
-    ${button('hint','提示','hint','textbtn',!mine)}${button('undo','撤销','undo','textbtn',!mine||(!history.length&&!selected.length))}
+    ${button('hint',preview?'下一步':highlighted.length?'再提示':'提示','hint','textbtn',!mine||!hand.length)}${button('undo','撤销','undo','textbtn',!mine||(!history.length&&!selected.length&&!preview))}
     ${moves?button('reset','还原','reset','textbtn'):''}</div>
     <div class="actions">${selected.length?button('new','新建组','plus','compact'):''}
     ${canReturn?button('return','收回','','compact'):''}
@@ -267,21 +279,46 @@ function tick(){
   clock.textContent=left+'s'
   clock.parentElement.classList.toggle('urgent',left<=10)
   if(isMine()&&left<=10&&!warning){warning=true;play('warning')}
-  if(!left&&!room&&!busy)act({type:'timeout',dirty:changed()})
+  if(!left&&!room&&!busy)act({type:'timeout',dirty:changed(),table:draft})
+  // During a rolling deployment, older rooms only support explicit plays.
+  if(room&&!room.autoPlay&&active()&&deadline-Date.now()<750&&validate(game,draft).ok) {
+    act({type:'play',table:draft})
+  }
 }
 setInterval(tick,200)
-function report(){
-  const dirty=changed()
-  if(!room||dirtySent===dirty)return
-  dirtySent=dirty
-  const request={...auth(),dirty}, key=serial
-  dirtyTask=dirtyTask.then(async()=>{
-    if(key!==serial)return
-    try{await api('dirty',request)}
-    catch{if(key===serial&&room?.version===request.version){dirtySent=!dirty;notify('网络异常，摆牌状态未同步')}}
-  })
+function showSync(checked=validate(game,draft)){
+  if(!isMine()||!$('#message'))return
+  const note=$('#sync')||document.createElement('small')
+  note.id='sync'
+  note.textContent=syncState||(checked.ok?'到时自动出牌':changed()?'未完成，超时罚摸三张':'')
+  if(note.textContent)$('#message').append(note)
+  else note.remove()
 }
-function change(rows,rack){
+async function report(){
+  if(!room||!isMine())return
+  const dirty=changed(),key=serial,seq=++draftSeq
+  const request={...auth(),dirty,seq,table:dirty?draft:null}
+  const current=()=>key===serial&&room?.version===request.version&&seq===draftSeq&&isMine()
+  syncState='同步中…'
+  for(let attempt=0;current();attempt++){
+    try{
+      const result=await api('dirty',request,2400)
+      if(!current())return
+      if(result.autoPlay&&result.draftSeq!==seq)throw Error('outdated')
+      syncState=''
+      showSync()
+      return
+    }catch{
+      if(!current())return
+      syncState='未同步，请手动出牌'
+      showSync()
+      if(Date.now()>=deadline)return
+      await new Promise(resolve=>setTimeout(resolve,Math.min(1500,250*(attempt+1))))
+    }
+  }
+}
+function change(rows,rack,focus=[]){
+  preview=null;highlighted=focus
   if(JSON.stringify(rows)===JSON.stringify(draft)){
     selected=[];hand=rack;redraw();return
   }
@@ -291,7 +328,9 @@ function change(rows,rack){
 }
 function reset(once=false){
   if(!active())return
-  if(!once||!selected.length){
+  const cancelPreview=once&&preview
+  preview=null;highlighted=[]
+  if(!cancelPreview&&(!once||!selected.length)){
     if(history.length)[draft,hand]=once?history.pop():history[0]
     if(!once)history=[]
   }
@@ -299,15 +338,34 @@ function reset(once=false){
 }
 function hint(){
   if(!active())return
-  const action=chooseMove(game)
-  if(action.type==='draw')return notify('暂时没找到合适的牌组，可以摸牌')
-  const used=new Set(action.table.flat())
-  change(action.table,own().rack.filter(id=>!used.has(id)).sort(compare))
-  notify('已摆出建议牌组，确认后点「出牌」')
+  if(draft.some(row=>!meld(row)))return notify('请先补齐红框内的牌组，或撤销这一步')
+  const plan=preview||nextHint(game,draft,hand)
+  if(!plan){
+    if(validate(game,draft).ok)return notify('没有更多提示，可以出牌了')
+    return notify(changed()?'没有找到下一步，可以调整或还原桌面':'暂时没找到合适的牌组，可以摸牌')
+  }
+  const index=plan.index??0, group=plan.groups[index]
+  const desc=group.map(label).join('、')
+  if(index+1<plan.groups.length){
+    preview={...plan,index:index+1}
+    selected=[];highlighted=group
+    redraw()
+    play('select')
+    return notify(`拆组预览 ${index+1}/${plan.groups.length}　${desc}。点「下一步」继续`,true)
+  }
+  const used=new Set(plan.table.flat())
+  const added=hand.filter(id=>used.has(id))
+  change(plan.table,hand.filter(id=>!used.has(id)),group)
+  const check=validate(game,draft)
+  if(!check.ok)return notify(check.error+'，再点一次提示继续')
+  if(plan.kind==='add')return notify('加上'+label(added[0])+'，组成 '+desc)
+  if(plan.kind==='split')return notify('重组完成，最后一组为 '+desc)
+  notify((meld(group).type==='run'?'顺组　':'群组　')+desc)
 }
 function select(id){
   if(!active())return
   if(!own().opened&&!own().rack.includes(id))return notify('破冰后的回合才能移动桌上的牌')
+  preview=null;highlighted=[]
   if(selected.includes(id))selected=selected.filter(n=>n!==id)
   else selected.push(id)
   play('select');redraw()
@@ -379,8 +437,8 @@ window.addEventListener('resize',()=>{if($('#table')){sizeTable();syncTiles('sna
 document.addEventListener('scroll',e=>{if(['rack','table'].includes(e.target.id))syncTiles('snap')},true)
 
 function auth(){return {code:room.code,token:room.token,version:room.version}}
-async function api(op,data){
-  const response=await fetch('./api/'+op,{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(data),signal:AbortSignal.timeout(9000)})
+async function api(op,data,timeout=9000){
+  const response=await fetch('./api/'+op,{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(data),signal:AbortSignal.timeout(timeout)})
   const state=await response.json()
   if(!response.ok)throw Object.assign(new Error(state.error),{status:response.status})
   return state
@@ -397,7 +455,7 @@ function receive(state){
     lobby()
     if(exiting)exitPanel()
   }else if(game&&!game.over&&state.game.gameNo===game.gameNo&&state.game.turn===game.turn&&state.deadline===previous.deadline){
-    game=state.game;me=state.me;dirtySent=false;report()
+    game=state.game;me=state.me;report()
   }else startTurn(room.game)
 }
 async function poll(key){
@@ -510,7 +568,7 @@ document.addEventListener('keydown',e=>{
     if(e.key==='Enter'&&e.target.matches('#name,#code'))joinRoom($('#code')?'join':'create')
     return
   }
-  if(e.key==='Escape'&&selected.length){selected=[];redraw()}
+  if(e.key==='Escape'&&(selected.length||preview)){selected=[];preview=null;highlighted=[];redraw()}
   if(e.key==='Enter'&&selected.length&&!e.target.matches('button'))move(selected)
 })
 home()

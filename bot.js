@@ -245,3 +245,36 @@ export function chooseMove(game) {
   }
   return table === game.table ? draw : { type: 'play', table: table.map(row => row.slice()) }
 }
+
+// A hint is one group or one extension, based on the player's *current*
+// arrangement. Keep the bot's full-turn strategy separate from this UI.
+export function nextHint(game, table, rack) {
+  if (game.over || !rack.length || table.some(row => !meld(row))) return null
+  const opened = game.players[game.turn].opened
+  const hand = counts()
+  for (const id of rack) hand[face(id)]++
+  const left = opened ? 0 : Math.max(0, 30 - validate(game, table).points)
+  const rows = pack(hand, rack.length, left)
+  if (rows.length) {
+    const added = install(table, rack, { rows, opened: [] }).slice(table.length)
+    added.sort((a,b) => meld(b).points - meld(a).points)
+    return { table: [...table, added[0]], groups: [added[0]], kind: 'new' }
+  }
+  if (!opened) return null
+  for (const id of rack) {
+    for (const row of table) {
+      for (const extended of [[...row, id], [id, ...row]]) {
+        if (meld(extended)) {
+          return { table: table.map(g => g === row ? extended : g), groups: [extended], kind: 'add' }
+        }
+      }
+    }
+  }
+  const move = rearrange(table, hand, rack.length)
+  if (!move) return null
+  const next = install(table, rack, move)
+  if (!validate(game, next).ok) return null
+  // Advise one resulting set at a time. Apply linked changes only after
+  // the last preview, so a half-shown split cannot cause a timeout penalty.
+  return { table: next, groups: next.filter(row => !table.includes(row)), kind: 'split' }
+}

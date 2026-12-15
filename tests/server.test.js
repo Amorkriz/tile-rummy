@@ -194,3 +194,63 @@ test('HTTP 接口拒绝错误内容类型和过大请求，只允许访问游戏
   assert.equal(script.status, 200)
   assert.match(script.headers['Content-Type'], /javascript/)
 })
+
+test('摆牌私有且重连可恢复，到时提交最新合法摆法，仅推进一次', () => {
+  const { execute, wait, tick, host, guest, state, action, start } = lobby()
+  const {version} = start()
+  const initial = [[87,88,89]], latest = [[87,88,89,90]]
+  const send = (seq,table) => execute('dirty',{...guest, version, dirty:true, seq, table})
+  send(1,initial)
+  wait(59_999)
+  send(3,latest)
+  send(2,initial)
+  assert.deepEqual(state(guest).draft,latest)
+  assert.equal('draft' in state(host),false)
+  assert.deepEqual(state(host).game.table,[])
+  assert.equal(state(host).game.players[1].rackCount,14)
+  wait(1)
+  tick()
+  tick()
+  const after=state(guest)
+  assert.equal(after.game.last.automatic,true)
+  assert.equal(after.game.last.type,'play')
+  assert.deepEqual(after.game.table,latest)
+  assert.equal(after.game.players[1].rack.length,10)
+  assert.equal(after.game.poolCount,78)
+  assert.equal(after.game.players[1].opened,true)
+  assert.equal(state(host).draft,null)
+  assert.equal(after.version,version+1)
+  assert.throws(()=>action(guest,{type:'play',table:latest},version),/更新/)
+  wait(60_000)
+  assert.equal(state(host).game.last.count,1)
+})
+
+test('新草稿覆盖旧方案，撤销、破冰不足、散牌、重复牌等均不能提交旧方案', () => {
+  for(const table of [null, [[78,79,80]], [[87,88]], [[87,87,89]], [[92,93,94]]]){
+    const { execute, wait, tick, host, guest, state, start } = lobby()
+    const {version}=start()
+    const edit = { ...guest,version,dirty:true,table:[[87,88,89]] }
+    execute('dirty',{...edit,seq:1})
+    execute('dirty',{...edit,seq:3,dirty:!!table,table})
+    execute('dirty',{...edit,seq:2})
+    wait(60_000)
+    tick()
+    assert.deepEqual(state(host).game.table,[])
+    assert.equal(state(host).game.last.count,table?3:1)
+    assert.equal(state(host).game.last.type,'timeout')
+  }
+})
+
+test('手动摸牌或出牌优先，旧草稿不可跨回合自动出牌', () => {
+  for(const manual of [{type:'draw'},{type:'play',table:[[87,88,89,90]]}]){
+    const { execute, wait, tick, guest, state, action, start } = lobby()
+    const {version}=start()
+    execute('dirty',{...guest,version,dirty:true,table:[[87,88,89]]})
+    action(guest,manual)
+    wait(60_000)
+    tick()
+    assert.deepEqual(state(guest).game.table,manual.table??[])
+    assert.equal(state(guest).draft,null)
+    assert.equal(state(guest).game.last.count,1)
+  }
+})

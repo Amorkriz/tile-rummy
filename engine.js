@@ -175,7 +175,7 @@ function settle(game, blocked) {
   }
 }
 
-// 仅接受完整的回合操作。未提交的临时牌组只保存在客户端，超时直接按原局面罚摸。
+// 到时只检查当前桌面。合法时复用正常出牌与结算流程，不能回退到更早的摆法。
 export function advance(game, action, rng = Math.random) {
   const type = action?.type
   if (game.finished) throw new Error('本场比赛已结束')
@@ -189,14 +189,15 @@ export function advance(game, action, rng = Math.random) {
   const next = structuredClone(game)
   const index = next.turn
   const player = next.players[index]
-  if (type === 'play') {
-    const result = validate(game, action.table)
-    if (!result.ok) throw new Error(result.error)
+  const result = type === 'draw' ? null : validate(game, action.table)
+  if (type === 'play' && !result.ok) throw new Error(result.error)
+  if (result?.ok) {
     const used = new Set(result.played)
     player.rack = player.rack.filter(id => !used.has(id))
     player.opened = true
     next.table = action.table.map(row => row.slice())
-    next.last = { type, player: index, count: used.size, played: result.played }
+    next.last = { type: 'play', player: index, count: used.size, played: result.played }
+    if (type === 'timeout') next.last.automatic = true
     next.passes = 0
     if (!player.rack.length) settle(next, false)
   } else {
