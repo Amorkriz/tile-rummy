@@ -1,6 +1,8 @@
 # 以色列麻将 · Tile Rummy
 
-[在线开局](https://cogniflux.me/rummy/)
+[中文开局](https://cogniflux.me/rummy/?lang=zh) · [Play in English](https://cogniflux.me/rummy/?lang=en)
+
+The game supports English and Chinese. Use the language switch in the lobby or at the table. Each player can choose a language independently. Shared links use `?lang=en` or `?lang=zh`.
 
 原创数字牌桌。用手牌组成连续的同色顺组，或数字相同、颜色不同的群组。首次出牌至少 30 点，之后可以拆分和重组全桌的牌。率先出完手牌就赢得本局。
 

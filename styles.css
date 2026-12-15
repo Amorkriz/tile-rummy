@@ -206,3 +206,80 @@ th{font-weight:550;max-width:105px;overflow:hidden;text-overflow:ellipsis}
 #message.warn #sync{color:inherit}
 .piece.suggested{outline:2px solid var(--gold);outline-offset:1px;box-shadow:0 0 14px #ffe59c91}
 @media(max-width:420px){.assist .textbtn{padding-inline:3px}.assist{gap:2px}}
+
+/* The same language control is available in the lobby, on the table and in dialogs. */
+.language{font:600 14px/1 system-ui,sans-serif;flex:none}
+dialog header .language{margin-left:auto}
+header .tool{flex-shrink:0}
+:root:lang(en){--serif:Georgia,"Times New Roman",serif;font-family:system-ui,-apple-system,sans-serif}
+:lang(en) h1{letter-spacing:-.035em;padding:0;line-height:1.14}
+:lang(en) h2,:lang(en) .empty b{letter-spacing:0}
+:lang(en) .english{letter-spacing:.29em;padding-left:.29em}
+:lang(en) .wide,:lang(en) .compact,:lang(en) .primary,:lang(en) .outline{letter-spacing:0}
+:lang(en) .wide{white-space:normal}
+:lang(en) nav button{gap:8px;padding-inline:10px}
+:lang(en) .status{grid-template-columns:minmax(0,1fr) minmax(0,1.7fr) minmax(0,1fr)}
+:lang(en) #message{white-space:normal;line-height:1.35}
+:lang(en) .examples{flex-wrap:wrap}
+:lang(en) dialog .sub{overflow-wrap:anywhere}
+@media(max-width:980px){
+ :lang(en) .bar .textbtn{font-size:14px;padding-inline:5px;gap:4px}
+ :lang(en) .assist,:lang(en) .actions{gap:5px}
+ :lang(en) .actions button{min-width:0;padding-inline:12px}
+ :lang(en) .player{gap:5px;padding-inline:6px}
+}
+@media(max-width:840px){
+ :lang(en) .status{grid-template-columns:minmax(0,1fr) minmax(0,1.65fr)}
+ :lang(en) .player{gap:0}
+ :lang(en) .bar .icon{display:none}
+ :lang(en) .assist button,:lang(en) .actions button{font-size:13px}
+}
+@media(max-width:650px){
+ :lang(en) nav button{font-size:15px;gap:6px}
+ :lang(en) .bar .textbtn{padding-inline:3px}
+ :lang(en) .actions button{padding-inline:4px;font-size:14px}
+ :lang(en) .resume{max-width:90vw}
+ :lang(en) .resume .plain{padding-inline:7px;font-size:13px}
+ :lang(en) .empty b{font-size:20px}
+ :lang(en) .player span{font-size:12px}
+ :lang(en) .players:has(:nth-child(5)) .player{padding-inline:2px}
+ :lang(en) .players:has(:nth-child(5)) .unit{display:none}
+ :lang(en) .game .tools{gap:0}
+ .game .top:has(.roomno) .left{display:grid;grid-template-columns:auto auto;justify-items:center}
+ .game .top:has(.roomno) .left>.tool{grid-row:span 2}
+ .game .top:has(.roomno) .left .plain{padding-block:1px}
+ .game .roomno{border:0;line-height:1.2;letter-spacing:.08em}
+}
+@media(max-width:420px){
+ :lang(en) .game .bar .icon{display:none}
+ :lang(en) .game .tool{width:34px}
+ :lang(en) .game .gameWord{display:none}
+ :lang(en) .pool{gap:3px}
+ :lang(en) .lobby h2,:lang(en) dialog h2{font-size:21px}
+ :lang(en) .actions button{font-size:13px;padding-inline:3px}
+ :lang(en) .lobby .plain{padding:5px 6px}
+ :lang(en) .examples{gap:9px}
+ :lang(en) .examples span{margin-right:2px}
+}
+@media(max-width:360px){
+ :lang(en) h1{font-size:12vw}
+ :lang(en) nav button{font-size:14px}
+ :lang(en) nav .icon{width:17px}
+ :lang(en) .actions button{font-size:12px}
+ :lang(en) .status{grid-template-columns:1fr 1.45fr;font-size:12px}
+}
+@media(min-width:421px) and (max-width:650px) and (min-height:561px){
+ :lang(en) .bar .icon{display:inline-block;width:16px}
+}
+@media(max-width:650px) and (max-height:560px){
+ .game .bar{flex-direction:column;gap:2px}
+ .game .bar>div{width:100%;justify-content:space-around}
+ .game .bar button{min-height:30px;padding-block:4px}
+ .game .players:has(:nth-child(5)) .unit{display:none}
+}
+@media(max-height:420px){
+ .home:has(.pass){display:flex;align-items:center;justify-content:center;gap:10px;padding:10px}
+ .home:has(.pass)>.tools{position:static}
+ .pass{padding:16px 20px;width:min(440px,calc(100vw - 80px))}
+ .pass h2{margin:4px auto}
+}
