@@ -9,6 +9,37 @@ const reduced = matchMedia('(prefers-reduced-motion: reduce)')
 const clamp = t => Math.min(1,Math.max(0,t))
 const mix = (x,y,f) => x + (y-x)*f
 
+// Align the actual ink of each digit, including both digits on 10–13.
+// Font ascent and descent vary between glyphs and across devices.
+function numberStamp(ctx,value) {
+  ctx.font='bold 320px "Times New Roman", Times, serif'
+  const height=224, top=106, gap=18
+  const digits=Array.from(String(value),digit=>{
+    const box=ctx.measureText(digit)
+    const scale=height/(box.actualBoundingBoxAscent+box.actualBoundingBoxDescent)
+    const width=(box.actualBoundingBoxLeft+box.actualBoundingBoxRight)*scale
+    return {digit,box,scale,width}
+  })
+  const span=digits.reduce((n,d)=>n+d.width,0)+gap*(digits.length-1)
+  const fit=Math.min(1,300/span)
+  return fill=>{
+    ctx.save()
+    ctx.translate(192,top)
+    ctx.scale(fit,1)
+    ctx.fillStyle=fill
+    let x=-span/2
+    for(const {digit,box,scale,width} of digits){
+      ctx.save()
+      ctx.translate(x,0)
+      ctx.scale(scale,scale)
+      ctx.fillText(digit,box.actualBoundingBoxLeft,box.actualBoundingBoxAscent)
+      ctx.restore()
+      x+=width+gap
+    }
+    ctx.restore()
+  }
+}
+
 function face(value,color) {
   const key = color*20+value
   if (faces.has(key)) return faces.get(key)
@@ -20,31 +51,19 @@ function face(value,color) {
   ctx.fillStyle=shade;ctx.fillRect(0,0,384,512)
   const ink = palette[color] || '#a22720'
   // Recessed enamel with a lit lower lip, fine speckle and a shallow thumb well.
-  function stamp(fill) {
-    if (value) {
-      ctx.save()
-      ctx.translate(192,218)
-      ctx.font='bold 318px Georgia, "Times New Roman", serif'
-      const metrics=ctx.measureText(String(value))
-      ctx.scale(Math.min(1,303/metrics.width),1.09)
-      ctx.textAlign='center'
-      ctx.fillStyle=fill
-      ctx.fillText(String(value),0,(metrics.actualBoundingBoxAscent-metrics.actualBoundingBoxDescent)/2)
-      ctx.restore()
-    } else {
-      ctx.save()
-      ctx.translate(192,216)
-      ctx.fillStyle=fill
-      for(let i=0;i<4;i++){
-        ctx.beginPath();ctx.moveTo(0,-132);ctx.quadraticCurveTo(17,-37,100,-2)
-        ctx.lineTo(44,-2);ctx.quadraticCurveTo(7,-20,0,-70)
-        ctx.quadraticCurveTo(-7,-20,-44,-2);ctx.lineTo(-100,-2)
-        ctx.quadraticCurveTo(-17,-37,0,-132);ctx.fill()
-        ctx.rotate(Math.PI/2)
-      }
-      ctx.rotate(Math.PI/4);ctx.fillRect(-21,-21,42,42)
-      ctx.restore()
+  const stamp=value?numberStamp(ctx,value):fill=>{
+    ctx.save()
+    ctx.translate(192,216)
+    ctx.fillStyle=fill
+    for(let i=0;i<4;i++){
+      ctx.beginPath();ctx.moveTo(0,-132);ctx.quadraticCurveTo(17,-37,100,-2)
+      ctx.lineTo(44,-2);ctx.quadraticCurveTo(7,-20,0,-70)
+      ctx.quadraticCurveTo(-7,-20,-44,-2);ctx.lineTo(-100,-2)
+      ctx.quadraticCurveTo(-17,-37,0,-132);ctx.fill()
+      ctx.rotate(Math.PI/2)
     }
+    ctx.rotate(Math.PI/4);ctx.fillRect(-21,-21,42,42)
+    ctx.restore()
   }
   ctx.save();ctx.translate(0,4);stamp('#ffffff');ctx.restore()
   ctx.save();ctx.translate(0,-3);stamp('#593b28');ctx.restore()
@@ -125,11 +144,10 @@ function resize(){
 }
 function target(el) {
   const r=el.getBoundingClientRect(),w=r.width,hero=el.dataset.hero!==undefined
-  const i=hero?+el.dataset.hero:0
   const lift=el.classList.contains('selected')?1:0
-  return {x:r.left+w/2,y:r.top+r.height/2-lift*w*.19,w,z:hero?(i===0?310:225):lift?140:55,
-    rx:hero?-.295:(el.closest('#rack')?-.26:-.18),ry:hero?-.13-i*.08:-.045,
-    rz:hero?-i*.187:0,lift,hero}
+  return {x:r.left+w/2,y:r.top+r.height/2-lift*w*.19,w,z:hero?225:lift?140:55,
+    rx:hero?-.295:(el.closest('#rack')?-.26:-.18),ry:hero?-.13:-.045,
+    rz:0,lift,hero}
 }
 export function syncTiles(style='move'){
   resize()
@@ -202,10 +220,9 @@ function frame(now){
     const up=held?0:arc*Math.min(1,dist/90)
     const w=cur.w*(1+.065*cur.lift+up*.13), hero=to.hero
     const x=cur.x,y=ph-cur.y+up*26
-    const over=obj.el.matches(':hover')&&!reduced.matches&&!drag
     mesh.scale.setScalar(w)
     mesh.rotation.set(cur.rx+(hero?my*.06:0),cur.ry+(hero?mx*.09:0),cur.rz+.06*up)
-    mesh.position.set(x,y+(over&&!hero?2:0),cur.z+up*220)
+    mesh.position.set(x,y,cur.z+up*220)
     const d=hero?.071:.045+.11*(cur.lift+up)
     shade.scale.setScalar(w*(hero?1.04:1))
     shade.position.set(x+d*w*.81,y-d*w*1.48,-100)
@@ -222,5 +239,4 @@ window.addEventListener('pointermove',e=>{
   if(!document.querySelector('[data-hero]')||reduced.matches)return
   mx=e.clientX/innerWidth-.5;my=e.clientY/innerHeight-.5;requestFrame()
 },{passive:true})
-window.addEventListener('pointerover',requestFrame,{passive:true})
 window.addEventListener('resize',()=>syncTiles('snap'))
