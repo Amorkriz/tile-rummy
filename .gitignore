@@ -1,0 +1,7 @@
+node_modules/
+.DS_Store
+tiles.js
+!src/tiles.js
+*.log
+.env*
+output/
