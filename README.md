@@ -6,6 +6,11 @@ The game supports English and Chinese. Use the language switch in the lobby or a
 
 原创数字牌桌。用手牌组成连续的同色顺组，或数字相同、颜色不同的群组。首次出牌至少 30 点，之后可以拆分和重组全桌的牌。率先出完手牌就赢得本局。
 
+## 视频教程
+[最后一张红六](https://cogniflux.me/rummy/tutorial/?lang=zh) · [The Last Red Six](https://cogniflux.me/rummy/tutorial/?lang=en)
+
+首页可进入 4 分 30 秒的双语教程，支持跳章、切换配音时保留进度，以及最后一手的拆牌练习。播放器源文件位于 `assets/tutorial/`，视频使用阿里云 CDN，观看需要联网。发布时保留完整的 `assets/` 目录，部署配置见 `deploy/rummy-https.conf`。更新影片时为新对象使用新的内容哈希，并修改播放器中的链接。
+
 ## 玩法
 
 - **本地游戏**可以和电脑对战，或多人共用一台设备。换手时先遮住牌面。返回首页会保留最近一次已提交回合，可在同一浏览器中继续。

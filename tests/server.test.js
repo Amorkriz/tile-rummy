@@ -165,8 +165,8 @@ test('HTTP 接口拒绝错误内容类型和过大请求，只允许访问游戏
         method, url, headers: { 'content-type': type }
       })
       const res = {
-        setHeader() {},
-        writeHead(status, headers) { this.status = status; this.headers = headers },
+        headers: {}, setHeader(key, value) { this.headers[key] = value },
+        writeHead(status, headers) { this.status = status; Object.assign(this.headers, headers) },
         end(payload) { resolve({ status: this.status, headers: this.headers, payload }) }
       }
       server.emit('request', req, res)
@@ -189,6 +189,15 @@ test('HTTP 接口拒绝错误内容类型和过大请求，只允许访问游戏
   assert.equal(seats.filter(s => s.bot).length, 5)
   for (const path of ['/server.js', '/package.json', '/assets/../server.js', '/.git/config']) {
     assert.equal((await request('GET', path)).status, 404)
+  }
+  const tutorial = await request('GET', '/tutorial/?lang=en')
+  assert.equal(tutorial.status, 200)
+  assert.match(tutorial.headers['Content-Type'], /text\/html/)
+  assert.match(tutorial.headers['Content-Security-Policy'], /media-src https:\/\/video\.cogniflux\.me;/)
+  const home = await request('GET', '/')
+  assert.doesNotMatch(home.headers['Content-Security-Policy'], /video\.cogniflux/)
+  for (const file of ['main.js', 'main.css', 'zh.jpg', 'en.jpg']) {
+    assert.equal((await request('GET', '/assets/tutorial/' + file)).status, 200)
   }
   const script = await request('GET', '/engine.js?v=1')
   assert.equal(script.status, 200)

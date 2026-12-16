@@ -1,0 +1,41 @@
+*{box-sizing:border-box}
+body{background:radial-gradient(ellipse at 30% 0%,#133d34,#061e1a 70%);color:#fff5dd;min-height:100vh;margin:0;font:16px/1.5 -apple-system,BlinkMacSystemFont,"PingFang SC",sans-serif}
+
+main{width:min(1080px,94vw);margin:auto;padding:3vh 0 7vh}
+header,footer,nav,.row{display:flex;align-items:center;gap:.55em;flex-wrap:wrap}
+header,footer{justify-content:space-between}
+h1{font:600 clamp(22px,3vw,34px) Georgia,"Songti SC",serif;margin:0}
+button,a{cursor:pointer;font:inherit;background:none;color:inherit;padding:.57em .95em;border-radius:2em;border:1px solid #c3dec43e;text-decoration:none}
+button:hover,a:hover,button.on,button:focus-visible{background:#ffffff15;border-color:#f0d194}
+button.on,#quiz,#action{color:#f7d591}
+#stage{position:relative;margin:2vh 0;aspect-ratio:16/9;background:#031a17;border-radius:14px;overflow:hidden;box-shadow:0 12px 42px #0004}
+video{width:100%;height:100%;display:block}
+#try{position:absolute;right:4%;bottom:19%;background:#f7dea1;color:#092823;border:none;font-weight:600}
+
+nav{gap:.5em;font-size:14px}
+nav button{padding:.5em .86em}
+small{color:#acc6bb;margin-right:.55em}
+footer{margin-top:2.5vh;border-top:1px solid #ffffff18;padding-top:2.5vh;font-size:15px}
+
+dialog{width:min(700px,96vw);border:1px solid #e7dbad5e;background:#0c362e;color:#fff7e5;text-align:center;border-radius:22px;padding:clamp(11px,3vw,34px)}
+dialog::backdrop{background:#02120ad6}
+h2{font-family:Georgia,'Songti SC',serif}
+#board{display:flex;justify-content:center;align-items:center;gap:.3em;min-height:105px;margin:1em auto}
+#board button,#tile{display:inline-block;color:#b73727;font:bold clamp(24px,6vw,43px) Georgia,serif;border-radius:7px;width:1.32em;line-height:1.72em;padding:0;background:linear-gradient(#fffef9,#f7f0d9);border:0;box-shadow:0 4px #b69e7c,0 9px 10px #0316;transition:.32s}
+#board button.selected{transform:translateY(-12px);box-shadow:0 4px #f6bb5f,0 0 24px #f5be57ab}
+#board span{width:3.5%}
+#tile[hidden]{display:none}
+#tile{margin:.26em auto .52em}
+dialog .row{justify-content:center;margin-top:1em}
+#feedback{color:#f5d492;min-height:1.6em}
+#board button:disabled{opacity:1}
+button[hidden]{display:none}
+@media(max-width:620px){header,footer,nav{font-size:12px}
+main{width:95vw}
+#stage{border-radius:8px}
+#try{font-size:11px}
+#board{gap:4px}
+dialog .row{font-size:13px}
+#feedback,dialog p{font-size:14px}
+}
+#error{color:#f8d4a5} button:focus-visible,a:focus-visible{outline:2px solid #f7dea1;outline-offset:3px}

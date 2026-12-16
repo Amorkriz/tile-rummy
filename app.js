@@ -87,6 +87,10 @@ function home(){
   $('#toast').classList.remove('show')
   renderHome()
 }
+function filmLink(){
+  const root=location.protocol==='file:'?'https://cogniflux.me/rummy/':'./'
+  return `<a class="tutorialLink" href="${root}tutorial/?lang=${lang}"><svg viewBox="0 0 24 24" width="20" height="20" aria-hidden="true"><circle cx="12" cy="12" r="9.5" stroke="currentColor" stroke-width="1.5" fill="none"/><path d="M10 7.8v8.4l6.4-4.2z" fill="currentColor"/></svg>${t('视频教程','Video tutorial')}<small>4:30</small></a>`
+}
 function renderHome(){
   el.innerHTML=`<section class="home">
     ${tools()}
@@ -95,6 +99,7 @@ function renderHome(){
       <h1>${t('以色列麻将','Tile Rummy')}</h1>
       <div class="english">${t('Tile Rummy','2–6 Players')}</div>
       <nav>${button('local',t('本地游戏','Local game'),'local','primary')}${button('online',t('好友房间','Online room'),'users','outline')}</nav>
+      ${filmLink()}
       <div class="resume">${read('local')?button('resume',t('继续本地对局','Resume game'),'undo','plain'):''}${read('session')?button('reconnect',t('返回房间 ','Rejoin ')+escape(read('session').code),'users','plain'):''}</div>
     </div></section>`
   syncTiles('deal')
@@ -154,6 +159,7 @@ function renderLobby(){
 }
 function rules(){
   dialog(t('游戏规则','How to play'),`<article>
+    ${game||room?'':filmLink()}
     <h3>${t('先出完手牌就赢','Empty your rack first')}</h3>
     <p>${t('每人拿 14 张牌，抽到最大数字的先手，随后顺时针轮流。经典版 2–4 人，四色 1–13 各两套，另有两张百搭。5–6 人扩展使用三套和四张百搭。','Each player gets 14 tiles. The highest draw goes first, then play goes clockwise. For 2–4 players, there are two copies of numbers 1–13 in four colors, plus two jokers. For 5–6 players, use three copies and four jokers.')}</p>
     <div class="examples"><div><span>${t('顺组','Run')}</span><i>4</i><i>5</i><i>6</i></div><div><span>${t('群组','Group')}</span><i>7</i><i>7</i><i>7</i></div></div>
@@ -838,3 +844,6 @@ home()
 const code=query.get('room')
 if(/^\d{6}$/.test(code))online(true,code)
 else if(query.get('online')==='1')online()
+else if(['zh','en'].includes(query.get('tutorial'))&&location.protocol!=='file:'){
+  location.replace('./tutorial/?lang='+query.get('tutorial'))
+}

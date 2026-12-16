@@ -350,3 +350,11 @@ dialog[data-tag=moves]{width:min(550px,94vw)}
  .moveMore{font-size:12px}
  .moveList{max-height:49dvh}
 }
+
+.tutorialLink{display:inline-flex;align-items:center;justify-content:center;gap:9px;min-height:42px;margin-top:clamp(10px,2.5vh,25px);color:var(--gold);font-size:15px;text-decoration:none;border-radius:9px;padding-inline:14px}
+.tutorialLink small{color:var(--pale);font-variant-numeric:tabular-nums}
+.tutorialLink:focus-visible,.tutorialLink:hover{background:var(--soft);color:var(--light)}
+article .tutorialLink{margin:0;padding-inline:0}
+.landing .resume{top:calc(100% + 3px)}
+@media(max-height:560px){.tutorialLink{margin-top:2px;min-height:34px;font-size:14px}}
+@media(max-height:410px){.landing nav{margin-top:3vh}.landing .display{margin-bottom:3vh}}

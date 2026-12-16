@@ -271,7 +271,10 @@ export function createServer(options) {
         return json(200, rooms.execute(path.slice(5), await body(req)))
       }
       check(req.method === 'GET' || req.method === 'HEAD', '不支持的请求方式', 405)
-      const file = path === '/' ? 'index.html' : path.slice(1)
+      const file = path === '/' ? 'index.html' : path === '/tutorial/' ? 'assets/tutorial/index.html' : path.slice(1)
+      if (file === 'assets/tutorial/index.html') {
+        res.setHeader('Content-Security-Policy', "default-src 'self'; media-src https://video.cogniflux.me; object-src 'none'; base-uri 'none'; frame-ancestors 'self'")
+      }
       const type = mime[extname(file)]
       check(path.startsWith('/') && type && (staticFiles.has(file) ||
         /^assets\/(?:[\w-]+\/)*[\w-][\w.-]*$/.test(file)), '页面不存在', 404)
