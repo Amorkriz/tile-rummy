@@ -1,3 +1,4 @@
+import { durations, defaultSeconds } from './assets/turn-options.js'
 import { createServer as httpServer } from 'node:http'
 import { randomBytes, randomInt } from 'node:crypto'
 import { existsSync, realpathSync } from 'node:fs'
@@ -7,7 +8,6 @@ import { fileURLToPath } from 'node:url'
 import { createGame, advance } from './engine.js'
 import { chooseMove } from './bot.js'
 
-const TURN_MS = 60_000
 const IDLE_MS = 2 * 60 * 60_000
 const HOST_GRACE_MS = 120_000
 const BOT_NAMES = ['小岚', '阿洛', '青禾', '木木', '阿北']
@@ -40,8 +40,9 @@ function view(room, me, now) {
   const { code, seats, host, version, capacity, rounds, game, deadline } = room
   return {
     code, token: seats[me].token, me, host, version, capacity, rounds, deadline, now,
+    turnSeconds: room.turnSeconds, hints: room.hints,
     autoPlay: true,
-    ...(deadline && game.turn === me ? { draft: room.draft, draftSeq: room.draftSeq } : {}),
+    ...(game && !game.over && game.turn === me ? { draft: room.draft, draftSeq: room.draftSeq } : {}),
     seats: seats.map(({ name, bot }) => ({ name, bot })),
     game: game && {
       players: game.players.map(({ name, rack, opened, score, wins }, i) => ({
@@ -77,8 +78,8 @@ function captureDraft(game, table) {
 function startTurn(room, now) {
   room.version++
   clearDraft(room)
-  room.deadline = room.game.over ? 0 : now + TURN_MS
-  room.botAt = room.deadline && room.seats[room.game.turn].bot ? now + 1300 : 0
+  room.deadline = room.game.over || !room.turnSeconds ? 0 : now + room.turnSeconds * 1000
+  room.botAt = !room.game.over && room.seats[room.game.turn].bot ? now + 1300 : 0
 }
 
 function clientAction(action, room, me) {
@@ -111,7 +112,7 @@ export function createRooms({ clock = Date.now, rng = random, maxRooms = 300 } =
       rooms.delete(room.code)
       return
     }
-    if (!room.deadline) {
+    if (!room.game || room.game.over) {
       if (now - room.seats[room.host].seen >= HOST_GRACE_MS) {
         const active = room.seats.findIndex(s => !s.bot && now - s.seen < HOST_GRACE_MS)
         if (active >= 0) {
@@ -121,7 +122,7 @@ export function createRooms({ clock = Date.now, rng = random, maxRooms = 300 } =
       }
       return
     }
-    if (now >= room.deadline) {
+    if (room.deadline && now >= room.deadline) {
       room.game = advance(room.game, { type: 'timeout', dirty: room.dirty, table: room.draft }, rng)
     } else if (room.botAt && now >= room.botAt) {
       try {
@@ -138,14 +139,15 @@ export function createRooms({ clock = Date.now, rng = random, maxRooms = 300 } =
     const now = clock()
     check(data && typeof data === 'object' && !Array.isArray(data), '无效的请求')
     if (op === 'create') {
-      const { capacity, rounds = 1 } = data
+      const { capacity, rounds = 1, turnSeconds = defaultSeconds, hints = true } = data
+      check(durations.includes(turnSeconds) && typeof hints === 'boolean', '无效的回合设置')
       check(Number.isInteger(capacity) && capacity >= 2 && capacity <= 6, '请选择 2 到 6 名玩家')
       check(Number.isInteger(rounds) && rounds >= 1 && rounds <= 20, '请选择 1 到 20 轮')
       check(rooms.size < maxRooms, '房间已满，请稍后再试', 503)
       let code
       do { code = String(randomInt(100000, 1000000)) } while (rooms.has(code))
       const room = {
-        code, capacity, rounds, seats: [makeSeat(data.name, [], now)], host: 0,
+        code, capacity, rounds, turnSeconds, hints, seats: [makeSeat(data.name, [], now)], host: 0,
         version: 1, seen: now, game: null, deadline: 0
       }
       rooms.set(code, room)
@@ -178,9 +180,9 @@ export function createRooms({ clock = Date.now, rng = random, maxRooms = 300 } =
       } else {
         seats[me].token = null
         seats[me].bot = true
-        if (room.deadline && room.game.turn === me) {
+        if (!room.game.over && room.game.turn === me) {
           clearDraft(room)
-          room.botAt = Math.min(now + 1300, room.deadline)
+          room.botAt = Math.min(now + 1300, room.deadline || Infinity)
         }
       }
       room.host = me === room.host
@@ -203,7 +205,7 @@ export function createRooms({ clock = Date.now, rng = random, maxRooms = 300 } =
       room.game = createGame(seats.map(s => s.name), room.rounds, rng)
       startTurn(room, now)
     } else if (op === 'dirty') {
-      check(room.deadline && room.game.turn === me, '当前无法调整牌组', 409)
+      check(room.game && !room.game.over && room.game.turn === me, '当前无法调整牌组', 409)
       check(typeof data.dirty === 'boolean', '无效的操作状态')
       // A slower request must never overwrite a newer edit or undo.
       const seq = data.seq ?? room.draftSeq + 1

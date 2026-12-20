@@ -35,6 +35,7 @@ const messages = {
   '牌组包含重复或不可用的牌':'A tile is missing or used twice.',
   '无效的请求':'Invalid request.',
   '请选择 2 到 6 名玩家':'Choose 2–6 players.',
+  '无效的回合设置':'Invalid turn settings.',
   '请选择 1 到 20 轮':'Choose 1–20 rounds.',
   '房间已满，请稍后再试':'All rooms are busy. Try again later.',
   '请填写六位房间号':'Enter a six-digit room code.',

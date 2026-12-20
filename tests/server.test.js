@@ -6,10 +6,10 @@ import { createRooms, createServer } from '../server.js'
 const noShuffle = () => 0.9999999
 const credentials = ({ code, token }) => ({ code, token })
 
-function lobby(capacity = 2, rng = noShuffle) {
+function lobby(capacity = 2, rng = noShuffle, options = { turnSeconds: 60 }) {
   let now = 1_000_000
   const { execute, tick } = createRooms({ clock: () => now, rng })
-  const first = execute('create', { name: '玩家', capacity, rounds: 1 })
+  const first = execute('create', { name: '玩家', capacity, rounds: 1, ...options })
   const second = execute('join', { name: '玩家', code: first.code })
   const host = credentials(first)
   const guest = credentials(second)
@@ -262,4 +262,43 @@ test('手动摸牌或出牌优先，旧草稿不可跨回合自动出牌', () =>
     assert.equal(state(guest).draft,null)
     assert.equal(state(guest).game.last.count,1)
   }
+})
+
+test('新房默认 90 秒，计时和提示设置全桌一致，开局后无法通过操作覆盖', () => {
+  const { execute } = createRooms()
+  for (const opts of [{ turnSeconds: -1 }, { turnSeconds: null }, { turnSeconds: 61 }, { hints: 'false' }]) {
+    assert.throws(() => execute('create', { name: '玩家', capacity: 2, ...opts }), /回合设置/)
+  }
+  for (const options of [{}, ...[60,90,120,150,180].map(turnSeconds => ({ turnSeconds, hints:false }))]) {
+    const { state, guest, host, start, wait, tick } = lobby(2, noShuffle, options)
+    const seconds = options.turnSeconds ?? 90
+    assert.equal(state(guest).turnSeconds, seconds)
+    const a = start()
+    assert.equal(a.deadline - a.now, seconds * 1000)
+    assert.equal(state(guest).hints, options.hints ?? true)
+    wait(seconds * 1000 - 1)
+    tick()
+    assert.equal(state(host).game.turn, 1)
+    wait(1)
+    tick()
+    assert.equal(state(host).game.turn, 0)
+    assert.equal(state(guest).deadline - state(guest).now, seconds * 1000)
+  }
+})
+
+test('不限时保留个人草稿，离座后电脑仍会接手', () => {
+  const { state, guest, host, start, execute, wait, tick } = lobby(2, noShuffle, {turnSeconds:0, hints:false})
+  const {version, deadline} = start()
+  assert.equal(deadline, 0)
+  execute('dirty', {...guest, version, dirty:true, seq:1, table:[[87,88,89]], hints:true})
+  wait(600_000)
+  tick()
+  assert.deepEqual(state(guest).draft, [[87,88,89]])
+  assert.equal(state(guest).hints, false)
+  assert.equal('draft' in state(host), false)
+  execute('leave', guest)
+  wait(1301)
+  tick()
+  assert.equal(state(host).game.turn, 0)
+  assert.equal(state(host).deadline, 0)
 })

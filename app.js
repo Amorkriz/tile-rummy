@@ -1,3 +1,4 @@
+import { durations, defaultSeconds, turnFields, turnSummary, connectTurns } from './assets/turn-options.js'
 import { publicMove, botDelay, pollDelay } from './assets/turns.js'
 import { t, lang, resolveLanguage, setLanguage, count, tiles, message, playerName } from './assets/i18n.js'
 import { tile, meld, createGame, validate, advance } from './engine.js'
@@ -37,7 +38,12 @@ function languageButton(){
 const button=(act,label,ico='',cls='',disabled=false,description='')=>
   `<button class="${cls}" data-act="${act}" ${disabled?'disabled':''}${description?' aria-label="'+escape(description)+'"':''}>${ico?icon(ico):''}${label}</button>`
 const tool=(act,label,ico)=>`<button class="tool" data-act="${act}" title="${label}" aria-label="${label}">${icon(ico)}</button>`
-let sound=read('sound',true), music=read('music',false), config=read('config',{size:3,rounds:1,shared:false})
+let sound=read('sound',true), music=read('music',false), config={size:3,rounds:1,shared:false,turnSeconds:defaultSeconds,hints:true,...read('config',{})}
+if(!durations.includes(config.turnSeconds))config.turnSeconds=defaultSeconds
+let localRules
+const currentRules=()=>room??localRules
+const hintsEnabled=()=>currentRules()?.hints!==false
+const untimed=()=>currentRules()?.turnSeconds===0
 let room=null, game=null, me=0, mode='', deadline=0, hidden=false, busy=false, warning=false
 let draft=[], hand=[], selected=[], history=[], dragging=null, sortMode='color'
 let toastTask,botTask,pollTask,serial=0,lastSuccess=0
@@ -72,6 +78,7 @@ function dialog(title,content,tag='',dismiss=true){
   modal.innerHTML=`<header><h2>${title}</h2>${languageButton()}${dismiss?tool('close',t('关闭','Close'),'close'):''}</header>${content}`
   if(!modal.open)modal.showModal()
   modal.scrollTop=0
+  connectTurns(modal,t,values=>Object.assign(config,values))
 }
 function close(){modal.close();modal.dataset.tag=''}
 function piece(id,hero){
@@ -107,6 +114,7 @@ function renderHome(){
 function options(){
   return `<div class="formline"><b>${t('人数','Players')}</b><div class="choice">${[2,3,4,5,6].map(n=>button('size-'+n,n,'',config.size===n?'chosen':'')).join('')}</div></div>
   <div class="formline"><label for="rounds">${t('轮数','Rounds')}</label><select id="rounds">${Array.from({length:20},(_,i)=>`<option value="${i+1}" ${config.rounds===i+1?'selected':''}>${t((i+1)+' 轮',count(i+1,'round'))}</option>`).join('')}</select></div>
+  ${turnFields(t,config)}
   <p class="sub" id="summary"></p>`
 }
 function summary(){
@@ -149,6 +157,7 @@ function renderLobby(){
     <header>${tool('exit',t('离开房间','Leave room'),'back')}<h2>${t('好友房间','Online room')}</h2>${languageButton()}${tool('invite',t('复制邀请链接','Copy invite link'),'copy')}</header>
     <p class="sub">${t('房间号','Room code')}</p><button data-act="invite" class="code">${room.code}</button>
     <p>${t(`${room.capacity} 人桌 · ${room.rounds} 轮　`,`${room.capacity} players · ${count(room.rounds,'round')} `)}${button('invite',t('复制邀请链接','Copy invite link'),'copy','plain')}</p>
+    <p class="sub">${turnSummary(t,room)}</p>
     <div class="seats">${Array.from({length:room.capacity},(_,i)=>{
       const seat=room.seats[i]
       return `<div>${seat?escape(seat.name):t('<small>等待加入</small>','<small>Open seat</small>')}<small>${room.me===i?t('你　','You '):''}${room.host===i?t('房主','Host'):''}</small></div>`
@@ -169,8 +178,9 @@ function rules(){
     <p>${t('百搭可代替任意一张牌，破冰按所代表的数字计。破冰后可用手牌或桌牌换出百搭，也可通过拆组取出，须当回合重新组牌。','A joker can stand for any tile. It scores the number it represents in your opening play. After opening, you can free a joker by replacing it with a rack or table tile, or by splitting a set. Reuse it in a valid set on the same turn.')}</p>
     <h3>${t('如何操作','Playing a turn')}</h3>
     <p>${t('依次点选多张牌，再点桌面空白处新建一组。也可拖动一张或多张牌到目标牌组，松手的位置决定插入顺序。选中桌牌后点「新建组」可以拆组。摆好的手牌可拖回牌架。','Select tiles in order and tap an empty space on the table to make a set. Drag one or more tiles into a set to insert them where you drop them. Select table tiles and tap New set to split them off. You can drag tiles you just played back to your rack.')}</p>
-    <p>${t('每点一次「提示」只摆一组或加一张。涉及多组的拆换会逐组高亮预览，点到最后一步才一起摆好。提示后仍可手动调整或撤销。','Hint places one set or adds one tile. For a move involving multiple sets, tap Next to preview each set. The final step moves them all together. You can still adjust or undo the move.')}</p>
-    <p>${t('每回合 60 秒。牌组合法时可点「出牌」，倒计时结束也会自动出牌。好友房以服务器最后收到的桌面为准。没摆牌摸一张，未完成的桌面还原并罚摸三张。主动点「摸牌」会放弃摆牌并结束回合。','You have 60 seconds. Tap Play to submit a valid move or let the timer submit it for you. Online games use the last layout received by the server. If you make no move, you draw one tile. An incomplete move is undone and costs three draws. Tap Draw to discard your changes, draw one tile and end your turn.')}</p>
+    <p>${game||room?turnSummary(t,currentRules()):t('开局前可设置每回合时间和出牌提示。好友房由房主统一设置。','Choose a turn limit and move hints before play. The host decides for the room.')}</p>
+    ${!game&&!room||hintsEnabled()?`<p>${t('每点一次「提示」只摆一组或加一张。涉及多组的拆换会逐组高亮预览，点到最后一步才一起摆好。提示后仍可手动调整或撤销。','Hint places one set or adds one tile. For a move involving multiple sets, tap Next to preview each set. The final step moves them all together. You can still adjust or undo the move.')}</p>`:''}
+    ${(game||room)&&untimed()?`<p>${t('本局不限时，请点「出牌」提交。点「摸牌」会放弃摆牌并结束回合。','No timer. Tap Play to submit. Draw discards your changes and ends your turn.')}</p>`:`<p>${t('限时回合结束时，合法牌组会自动出牌。好友房以服务器最后收到的桌面为准。没摆牌摸一张，未完成的桌面还原并罚摸三张。主动点「摸牌」会放弃摆牌并结束回合。','On timed turns, a valid play is submitted when the clock runs out. Online games use the last layout received by the server. If you make no move, you draw one tile. An incomplete move is undone and costs three draws. Tap Draw to discard your changes, draw one tile and end your turn.')}</p>`}
     <h3>${t('计分与胜负','Scoring and winning')}</h3>
     <p>${t('剩牌按数字扣分，百搭扣 30 分，赢家获得其他人扣分之和。牌库空后继续出牌，所有人连续过牌则剩牌点数最低者获胜，按差额算分。点数并列时按本局先手起的顺序决定。','Lose the face value of each tile left on your rack and 30 points per joker. The winner earns all points lost. Play continues when the pool is empty. If everyone passes in succession, the lowest rack total wins. Score the differences from that total. Ties go in turn order, starting with the first player.')}</p>
     <p>${t('每轮局数等于人数。先比胜局，再比累计积分，均相同则并列。抽先手时同点或百搭重抽。','Each round has one game per player. Most wins takes the match, with total points breaking ties. If both are tied, share the win. Draw again for a joker or duplicate number when choosing the starting player.')}</p>
@@ -197,6 +207,7 @@ function standings(end=false){
 
 function startLocal(resume=false){
   const saved=resume&&read('local')
+  localRules=saved ? (saved.localRules??{turnSeconds:60,hints:true}) : {turnSeconds:config.turnSeconds,hints:config.hints}
   mode=saved?.mode??(config.shared?'shared':'bot')
   const names=Array.from({length:config.size},(_,i)=>mode==='shared'?'玩家 '+(i+1):['你','小岚','阿洛','青禾','木木','阿北'][i])
   save('config',config)
@@ -215,10 +226,10 @@ function startTurn(next,consecutive=true){
   dragging=null;warning=false;preview=null;highlighted=[]
   draftSeq=room?.draftSeq??0;syncState=''
   game=next
-  if(!room)save('local',game.finished?null:{game,mode})
+  if(!room)save('local',game.finished?null:{game,mode,localRules})
   me=room?room.me:mode==='shared'?game.turn:0
   hidden=mode==='shared'&&!game.over
-  deadline=hidden?0:room?Date.now()+room.deadline-room.now:Date.now()+60_000
+  deadline=room ? (untimed()?Infinity:Date.now()+room.deadline-room.now) : 0
   if(!game.last||game.over||mode==='shared'||['online','end'].includes(modal.dataset.tag))close()
   if(hidden)return passScreen()
   prepare(present)
@@ -229,7 +240,7 @@ function passScreen(){
 }
 function prepare(present=false){
   hidden=false
-  if(!room)deadline=Date.now()+60000
+  if(!room)deadline=untimed()?Infinity:Date.now()+localRules.turnSeconds*1000
   selected=[];history=[];draft=game.table
   hand=own().rack.slice().sort(compare)
   if(isMine()&&room?.draft){
@@ -442,7 +453,7 @@ function redraw(style){
   if(mine)showSync(checked)
   const sortLabel=sortMode==='color'?t('按数字排序','Sort by number'):t('按颜色排序','Sort by color')
   $('.bar').innerHTML=`<div class="assist">${button('sort',sortMode==='color'?t('按数字','Number'):t('按颜色','Color'),'sort','textbtn',false,sortLabel)}
-    ${button('hint',preview?t('下一步','Next'):highlighted.length?t('再提示','Hint again'):t('提示','Hint'),'hint','textbtn',!mine||!hand.length)}${button('undo',t('撤销','Undo'),'undo','textbtn',!mine||(!history.length&&!selected.length&&!preview))}
+    ${hintsEnabled()?button('hint',preview?t('下一步','Next'):highlighted.length?t('再提示','Hint again'):t('提示','Hint'),'hint','textbtn',!mine||!hand.length):''}${button('undo',t('撤销','Undo'),'undo','textbtn',!mine||(!history.length&&!selected.length&&!preview))}
     ${moves?button('reset',t('还原','Reset'),'reset','textbtn'):''}</div>
     <div class="actions">${selected.length?button('new',t('新建组','New set'),'plus','compact'):''}
     ${canReturn?button('return',t('收回','Take back'),'','compact'):''}
@@ -470,6 +481,11 @@ function tick(){
     clock.textContent='···'
     return
   }
+  if(untimed()){
+    clock.textContent='∞'
+    clock.setAttribute('aria-label',t('不限时','No time limit'))
+    return
+  }
   const left=Math.max(0,Math.ceil((deadline-Date.now())/1000))
   clock.textContent=left+'s'
   clock.parentElement.classList.toggle('urgent',left<=10)
@@ -487,7 +503,7 @@ function showSync(checked=validate(game,draft)){
   note.id='sync'
   note.textContent=syncState==='pending'?t('同步中…','Syncing…'):
     syncState==='failed'?t('未同步，请手动出牌','Not synced. Tap Play.'):
-    checked.ok?t('到时自动出牌','Auto-play when time runs out'):
+    untimed()?'':checked.ok?t('到时自动出牌','Auto-play when time runs out'):
     changed()?t('未完成，超时罚摸三张','Incomplete · Draw 3 on timeout'):''
   if(note.textContent)$('#message').append(note)
   else note.remove()
@@ -535,7 +551,7 @@ function reset(once=false){
   selected=[];play('undo');report();redraw()
 }
 function hint(){
-  if(!active())return
+  if(!hintsEnabled()||!active())return
   if(draft.some(row=>!meld(row)))return notify(t('请先补齐红框内的牌组，或撤销这一步','Complete the sets outlined in red, or undo this move.'))
   const plan=preview||nextHint(game,draft,hand)
   if(!plan){
@@ -696,7 +712,8 @@ function receive(state){
     const exiting=modal.dataset.tag==='exit'
     lobby()
     if(exiting)exitPanel()
-  }else if(game&&!game.over&&state.game.gameNo===game.gameNo&&state.game.turn===game.turn&&state.deadline===previous.deadline){
+  }else if(game&&!game.over&&state.game.gameNo===game.gameNo&&state.game.turn===game.turn&&state.deadline===previous.deadline&&
+    (state.deadline||state.version===previous.version+1)){
     game=state.game;me=state.me;report()
   }else startTurn(room.game,!!previous&&state.version===previous.version+1)
 }
@@ -771,7 +788,7 @@ function joinRoom(op){
   if(op==='join'&&!/^\d{6}$/.test(code))return $('.err').textContent=t('请填写 6 位房间号','Enter a six-digit room code.')
   save('config',config);save('name',name)
   $('.err').textContent=t('连接中…','Connecting…')
-  send(op,op==='join'?{name,code}:{name,rounds:config.rounds,capacity:config.size})
+  send(op,op==='join'?{name,code}:{name,rounds:config.rounds,capacity:config.size,turnSeconds:config.turnSeconds,hints:config.hints})
 }
 // Refresh the labels only. Starting a new turn here would discard an unplayed
 // draft, change the deadline and potentially uncover a shared rack.
