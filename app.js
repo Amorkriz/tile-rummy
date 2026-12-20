@@ -464,6 +464,7 @@ function redraw(style){
 }
 function tick(){
   const clock=$('#clock')
+  if(globalThis.ClubTable?.replay){if(clock)clock.textContent='—';return}
   if(!clock||!game||game.over||hidden)return
   if(localBot()){
     clock.textContent='···'
@@ -492,7 +493,7 @@ function showSync(checked=validate(game,draft)){
   else note.remove()
 }
 async function report(){
-  if(!room||!isMine())return
+  if(globalThis.ClubTable?.replay||!room||!isMine())return
   const dirty=changed(),key=serial,seq=++draftSeq
   const request={...auth(),dirty,seq,table:dirty?draft:null}
   const current=()=>key===serial&&room?.version===request.version&&seq===draftSeq&&isMine()
@@ -665,7 +666,20 @@ document.addEventListener('visibilitychange',()=>{
 document.addEventListener('scroll',e=>{if(['rack','table'].includes(e.target.id))syncTiles('snap')},true)
 
 function auth(){return {code:room.code,token:room.token,version:room.version}}
+// The standalone table and its existing invites stay usable on their own.
+function clubRoom(join=false, name='', seats) {
+  if(globalThis.ClubTable || !(location.hostname==='cogniflux.me'||location.hostname==='localhost'&&location.port==='19371')
+      || new URLSearchParams(location.search).has('legacy'))return false
+  const url=new URL(join?'/room/join':'/room/new',location.origin)
+  url.searchParams.set('game','rummy')
+  url.searchParams.set('lang',lang)
+  if(seats)url.searchParams.set('seats',seats)
+  if(name)try{sessionStorage.setItem('tableclub.draft',name)}catch{}
+  location.assign(url.href)
+  return true
+}
 async function api(op,data,timeout=9000){
+  if(globalThis.ClubTable)return ClubTable.request(op,data)
   const response=await fetch('./api/'+op,{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(data),signal:AbortSignal.timeout(timeout)})
   const state=await response.json()
   if(!response.ok)throw Object.assign(new Error(message(state.error)),{status:response.status})
@@ -676,7 +690,7 @@ function receive(state){
   if(room&&state.version<=room.version)return
   const previous=room
   room=state
-  save('session',{code:room.code,token:room.token})
+  if(!globalThis.ClubTable)save('session',{code:room.code,token:room.token})
   mode='room'
   if(!room.game){
     const exiting=modal.dataset.tag==='exit'
@@ -732,6 +746,7 @@ function act(action){
   catch(error){notify(message(error.message));play('error')}
 }
 function exitPanel(){
+  if(globalThis.ClubTable)return ClubTable.menu()
   if(!room){home();return}
   if(game?.over){dialog(t('离开房间','Leave room'),t('<p>离开后下局将由电脑接手。</p>','<p>A bot will take your place in the next game.</p>')+button('leave',t('确认离开','Leave room'),'','primary wide')+button('backscore',t('取消','Cancel'),'','wide'),'end',false);return}
   dialog(t('离开房间','Leave room'),`<p>${game?t('离开后将由电脑接手你的牌。','A bot will take over your rack when you leave.'):t('离开后会释放你的座位。','Leaving will free up your seat.')}</p>${button('leave',t('确认离开','Leave room'),'','primary wide')}${button('close',t('取消','Cancel'),'','wide')}`,'exit')
@@ -794,7 +809,7 @@ function switchLanguage(){
   panels[tag]?.()
 }
 const actions={
-  moves:moveHistory,language:switchLanguage,close,home,settings:audioPanel,rules,local:setup,online:()=>online(),start:()=>startLocal(),resume:()=>startLocal(true),
+  moves:moveHistory,language:switchLanguage,close,home,settings:audioPanel,rules,local:setup,online:()=>clubRoom()||online(),start:()=>startLocal(),resume:()=>startLocal(true),
   solo:()=>{config.shared=false;setup()},shared:()=>{config.shared=true;setup()},
   'create-tab':()=>online(),'join-tab':()=>online(true),create:()=>joinRoom('create'),join:()=>joinRoom('join'),
   begin:()=>send('start',{fill:true}),nofill:()=>send('start',{fill:false}),
@@ -840,10 +855,17 @@ document.addEventListener('keydown',e=>{
   if(e.key==='Escape'&&(selected.length||preview)){selected=[];preview=null;highlighted=[];redraw()}
   if(e.key==='Enter'&&selected.length&&!e.target.matches('button'))move(selected)
 })
+if(globalThis.ClubTable)ClubTable.mount(next=>{
+  if(ClubTable.replay){mode='room';room=next;close();startTurn(next.game,false);return}
+  receive(next)
+  if(!ClubTable.replay)pollTask=setTimeout(()=>poll(serial),700)
+})
+else {
 home()
 const code=query.get('room')
 if(/^\d{6}$/.test(code))online(true,code)
 else if(query.get('online')==='1')online()
 else if(['zh','en'].includes(query.get('tutorial'))&&location.protocol!=='file:'){
   location.replace('./tutorial/?lang='+query.get('tutorial'))
+}
 }
